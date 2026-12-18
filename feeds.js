@@ -1,10 +1,10 @@
-import { parseBoard, parseFeed, parseOpenSky } from './geo.js?v=10';
+import { parseBoard, parseFeed, parseOpenSky } from './geo.js?v=11';
 
 // The ADS-B feeds don't allow browser (CORS) requests, so the app talks to a small
 // Cloudflare Worker relay (relay/worker.js) that fetches adsb.fi, then airplanes.live,
 // then adsb.lol. With a free adsb.lol key the app first tries adsb.lol directly. The relay URL is entered once in the app and kept on the phone.
 export const FEED_SITES = { 'adsb.fi': 'https://adsb.fi', 'airplanes.live': 'https://airplanes.live', 'adsb.lol': 'https://adsb.lol' };
-const DEFAULT_RELAY = '';
+const DEFAULT_RELAY = 'https://sky-delta-gold.vercel.app';
 
 function lsGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
 function lsSet(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch {} }
