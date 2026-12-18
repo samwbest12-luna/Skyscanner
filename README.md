@@ -47,3 +47,5 @@ The relay logic is in `relay/core.js` and runs on either host:
 - **Vercel** (`api/relay.js`, `vercel.json`): import the repo in Vercel and it deploys as is. It also serves the web app itself.
 
 Open `/test` on either relay to see which flight feeds answer from that host.
+
+airports.json is built from OurAirports (public domain): large/medium airports with scheduled service.

@@ -1,6 +1,7 @@
-// Small built-in airport list so finding "your" airport costs no API calls.
-// UK & Ireland in full-ish, plus big European hubs. Override with your own ICAO code in My log.
-export const AIRPORTS = [
+// Airport list so finding "your" airport costs no API calls.
+// Full list: airports.json, every large/medium airport with scheduled flights worldwide (~3,200),
+// built from OurAirports (public domain). FALLBACK below is used only if that file can't load.
+export const FALLBACK = [
   ['EGLL', 'Heathrow', 51.4700, -0.4543], ['EGKK', 'Gatwick', 51.1537, -0.1821], ['EGSS', 'Stansted', 51.8860, 0.2389],
   ['EGGW', 'Luton', 51.8747, -0.3683], ['EGLC', 'London City', 51.5053, 0.0553], ['EGMC', 'Southend', 51.5714, 0.6956],
   ['EGCC', 'Manchester', 53.3537, -2.2750], ['EGBB', 'Birmingham', 52.4539, -1.7480], ['EGPH', 'Edinburgh', 55.9500, -3.3725],
@@ -20,3 +21,15 @@ export const AIRPORTS = [
   ['LEBL', 'Barcelona', 41.2974, 2.0833], ['LEPA', 'Palma', 39.5517, 2.7388], ['LEMG', 'Malaga', 36.6749, -4.4991],
   ['LPPT', 'Lisbon', 38.7742, -9.1342], ['LIRF', 'Rome Fiumicino', 41.8003, 12.2389],
 ].map(([icao, name, lat, lon]) => ({ icao, name, lat, lon }));
+
+let full = null;
+/** All airports, loaded once on first use (about 180 KB). */
+export async function loadAirports() {
+  if (full) return full;
+  try {
+    const r = await fetch('airports.json?v=12');
+    if (!r.ok) throw new Error(r.status);
+    full = (await r.json()).map(([icao, name, lat, lon]) => ({ icao, name, lat, lon }));
+  } catch { return FALLBACK; }
+  return full;
+}

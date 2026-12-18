@@ -73,7 +73,11 @@ test('ghost tracks extrapolate further, including descent', () => {
 });
 
 test('nearest airport', async () => {
-  const { AIRPORTS } = await import('../airports.js');
+  const { FALLBACK: AIRPORTS } = await import('../airports.js');
+  const { readFileSync } = await import('node:fs');
+  const full = JSON.parse(readFileSync(new URL('../airports.json', import.meta.url))).map(([icao, name, lat, lon]) => ({ icao, name, lat, lon }));
+  assert.equal(nearestAirport(full, 28.10, -16.65).icao, 'GCTS'); // ~8 km from Tenerife South
+  assert.equal(nearestAirport(full, 51.48, -0.40).icao, 'EGLL');
   assert.equal(nearestAirport(AIRPORTS, 51.48, -0.40).icao, 'EGLL');
   assert.equal(nearestAirport(AIRPORTS, 53.36, -2.30).icao, 'EGCC');
   assert.equal(nearestAirport(AIRPORTS, 30, -40), null);

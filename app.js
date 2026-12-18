@@ -1,7 +1,7 @@
-import { boardNow, cameraDirection, diff, mergeTraffic, nearestAirport, normReg, rank, skyPositions, wrap } from './geo.js?v=11';
-import { AIRPORTS } from './airports.js?v=11';
-import { cachedReg, fetchBoard, fetchNearby, fetchOpenSky, fillReg, lastRaw, lolKey, lookup, relayUrl, setLolKey, setRelayUrl } from './feeds.js?v=11';
-import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen } from './store.js?v=11';
+import { boardNow, cameraDirection, diff, mergeTraffic, nearestAirport, normReg, rank, skyPositions, wrap } from './geo.js?v=12';
+import { loadAirports } from './airports.js?v=12';
+import { cachedReg, fetchBoard, fetchNearby, fetchOpenSky, fillReg, lastRaw, lolKey, lookup, relayUrl, setLolKey, setRelayUrl } from './feeds.js?v=12';
+import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen } from './store.js?v=12';
 {
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -238,15 +238,16 @@ $('recent').addEventListener('click', (e) => {
 // For low planes the ADS-B feeds miss: what landed or took off at your airport in the last/next
 // 20 minutes, with the registration from the airline's assignment. Fetched only when you tap the
 // button (free plan is ~200 boards a month), then cached for 45 minutes.
-function myAirport() {
+async function myAirport() {
+  const list = await loadAirports();
   const code = (ls.get('airport') || '').toUpperCase();
-  if (/^[A-Z]{4}$/.test(code)) return AIRPORTS.find((a) => a.icao === code) ?? { icao: code, name: code };
-  return st.obs ? nearestAirport(AIRPORTS, st.obs.lat, st.obs.lon, 60) : null;
+  if (/^[A-Z]{4}$/.test(code)) return list.find((a) => a.icao === code) ?? { icao: code, name: code };
+  return st.obs ? nearestAirport(list, st.obs.lat, st.obs.lon, 60) : null;
 }
 $('board-btn').addEventListener('click', async () => {
-  const ap = myAirport();
   const msg = $('board-msg');
-  if (!ap) { msg.textContent = 'No airport within 60 km that I know. Set yours under My log.'; return; }
+  const ap = await myAirport();
+  if (!ap) { msg.textContent = st.obs ? 'No airport with scheduled flights within 60 km. Set yours under My log.' : 'Waiting for your GPS position…'; return; }
   msg.textContent = `Fetching ${ap.name} board…`;
   $('board-btn').disabled = true;
   try {
