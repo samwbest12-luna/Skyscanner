@@ -1,6 +1,6 @@
-import { cameraDirection, diff, normReg, rank, skyPositions, wrap } from './geo.js?v=5';
-import { fetchNearby, lolKey, lookup, relayUrl, setLolKey, setRelayUrl } from './feeds.js?v=5';
-import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen } from './store.js?v=5';
+import { cameraDirection, diff, normReg, rank, skyPositions, wrap } from './geo.js?v=6';
+import { fetchNearby, lastRaw, lolKey, lookup, relayUrl, setLolKey, setRelayUrl } from './feeds.js?v=6';
+import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen } from './store.js?v=6';
 {
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -116,6 +116,7 @@ function loop(t) {
   if (st.compassAcc != null && st.compassAcc > 20) bits.push(`<span class="warn">Compass ±${Math.round(st.compassAcc)}°: wave the phone in a figure 8</span>`);
   if (st.feedErr) bits.push(`<span class="err">No live data: ${esc(st.feedErr)}</span>`);
   else if (st.fetchedAt) bits.push(`${st.traffic.length} aircraft within 25 nm`);
+  if (st.fetchedAt && !st.traffic.length && lastRaw.summary) bits.push(`<span class="warn">Debug: ${esc(lastRaw.summary)}</span>`);
   setStatus(bits.join(' · '));
   if (st.feed) $('credit').innerHTML = `Live data: <a href="${st.feed.site}">${esc(st.feed.name)}</a> (personal, non-commercial use). Details: <a href="https://www.adsbdb.com">adsbdb.com</a>.`;
   drawRadar();
@@ -162,18 +163,26 @@ function renderCandidates() {
   $('best-label').textContent = best ? 'Best match: tap to log' : st.fetchedAt ? 'Nothing in that direction. Point at a plane.' : 'Waiting for live data…';
   $('best-reg').textContent = best ? label(best.ac) : '';
   $('best-sub').textContent = best ? describe(best) : '';
-  const others = rest.slice(0, 8);
-  const key = others.map((c) => c.ac.hex + Math.round(c.off)).join();
+  // No match where you're pointing? Show the nearest aircraft instead, so you can still pick one.
+  const nearest = !best && st.sky?.length && st.az != null
+    ? [...st.sky].filter((s) => s.el > -2).sort((a, b) => a.d - b.d).slice(0, 8)
+        .map((s) => ({ ...s, off: st.el != null && $('use-tilt').checked ? Math.hypot(diff(s.az, st.az), s.el - st.el) : Math.abs(diff(s.az, st.az)) }))
+    : null;
+  const others = nearest ?? rest.slice(0, 8);
+  st.listItems = others;
+  const key = (nearest ? 'n' : 'r') + others.map((c) => c.ac.hex + Math.round(c.off)).join();
   if (key === lastListKey) return;
   lastListKey = key;
   $('others-h').hidden = !others.length;
+  $('others-h').textContent = nearest ? 'Nearest aircraft' : 'Other candidates';
   $('others').innerHTML = others.map((c, i) =>
-    `<li><button data-i="${i + 1}"><span class="txt"><span class="r">${esc(label(c.ac))}</span><span class="sub">${esc(describe(c))}</span></span></button></li>`).join('');
+    `<li><button data-i="${i}"><span class="txt"><span class="r">${esc(label(c.ac))}</span><span class="sub">${esc(describe(c))}</span></span></button></li>`).join('');
 }
 $('best').addEventListener('click', () => st.ranked[0] && choose(st.ranked[0].ac, st.ranked[0], 'pointing'));
 $('others').addEventListener('click', (e) => {
   const i = e.target.closest('button')?.dataset.i;
-  if (i && st.ranked[i]) choose(st.ranked[i].ac, st.ranked[i], 'list');
+  const c = i != null && st.listItems?.[i];
+  if (c) choose(c.ac, c, 'list');
 });
 $('manual').addEventListener('submit', (e) => {
   e.preventDefault();
