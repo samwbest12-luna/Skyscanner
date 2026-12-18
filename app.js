@@ -1,7 +1,7 @@
-import { boardNow, cameraDirection, diff, mergeTraffic, nearestAirport, normReg, rank, skyPositions, wrap } from './geo.js?v=9';
-import { AIRPORTS } from './airports.js?v=9';
-import { cachedReg, fetchBoard, fetchNearby, fetchOpenSky, fillReg, lastRaw, lolKey, lookup, relayUrl, setLolKey, setRelayUrl } from './feeds.js?v=9';
-import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen } from './store.js?v=9';
+import { boardNow, cameraDirection, diff, mergeTraffic, nearestAirport, normReg, rank, skyPositions, wrap } from './geo.js?v=10';
+import { AIRPORTS } from './airports.js?v=10';
+import { cachedReg, fetchBoard, fetchNearby, fetchOpenSky, fillReg, lastRaw, lolKey, lookup, relayUrl, setLolKey, setRelayUrl } from './feeds.js?v=10';
+import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen } from './store.js?v=10';
 {
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -433,6 +433,15 @@ $('export').addEventListener('click', async () => {
 });
 
 // ---------- relay setting ----------
+// A link like ...?relay=https://x.vercel.app sets the relay in one tap (no typing on an iPad).
+// Only Vercel and Cloudflare Workers addresses are accepted.
+{
+  const q = new URLSearchParams(location.search).get('relay');
+  if (q && /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.(vercel\.app|workers\.dev)\/?$/i.test(q)) {
+    setRelayUrl(q);
+    history.replaceState(null, '', location.pathname + location.hash);
+  }
+}
 $('relay-url').value = relayUrl();
 $('lol-key').value = lolKey();
 $('airport').value = ls.get('airport') ?? '';
