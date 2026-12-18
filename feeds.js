@@ -1,4 +1,4 @@
-import { parseFeed } from './geo.js';
+import { parseFeed } from './geo.js?v=4';
 
 // The ADS-B feeds don't allow browser (CORS) requests, so the app talks to a small
 // Cloudflare Worker relay (relay/worker.js) that fetches adsb.fi, then airplanes.live,

@@ -32,3 +32,5 @@ Run the tests with `npm test` (Node 20+). No build step.
 3. Tap Edit code, replace everything with `relay/worker.js`, then Deploy.
 4. Copy the worker's `*.workers.dev` address into the app under My log, then Flight data relay.
 5. adsb.fi and airplanes.live block Cloudflare (HTTP 403), and adsb.lol rate-limits it without a key. Get a free Anonymous key at https://www.adsb.lol/mmb (no signup, lasts a month), paste it in the adsb.lol key box and tap Save.
+
+When changing any .js or .css file, bump the `?v=` number everywhere (index.html, app.js, feeds.js) so phones fetch the new version instead of a cached one.

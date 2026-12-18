@@ -1,6 +1,6 @@
-import { cameraDirection, diff, normReg, rank, skyPositions, wrap } from './geo.js';
-import { fetchNearby, lolKey, lookup, relayUrl, setLolKey, setRelayUrl } from './feeds.js';
-import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen } from './store.js';
+import { cameraDirection, diff, normReg, rank, skyPositions, wrap } from './geo.js?v=4';
+import { fetchNearby, lolKey, lookup, relayUrl, setLolKey, setRelayUrl } from './feeds.js?v=4';
+import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen } from './store.js?v=4';
 {
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
