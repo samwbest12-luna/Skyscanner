@@ -47,10 +47,14 @@ export function skyPositions(obs, list, extraAgeS = 0) {
   return list.map((ac) => {
     let { lat, lon } = ac;
     const age = ac.ageS + extraAgeS;
-    if (ac.gs != null && ac.track != null && age > 0 && age < 60) ({ lat, lon } = move(lat, lon, ac.track, ac.gs * KT * age));
+    const maxAge = ac.ghost ? 300 : 60;
+    if (ac.gs != null && ac.track != null && age > 0 && age < maxAge) ({ lat, lon } = move(lat, lon, ac.track, ac.gs * KT * age));
+    let altFt = ac.altFt;
+    // Climb/descent extrapolation (matters for lost aircraft on approach or climb-out)
+    if (altFt != null && ac.rate != null && age > 0 && age < maxAge) altFt = Math.max(0, altFt + (ac.rate * age) / 60);
     const d = dist(obs.lat, obs.lon, lat, lon);
-    const altM = ac.ground || ac.altFt == null ? obs.altM : ac.altFt * FT;
-    return { ac, d, az: bearing(obs.lat, obs.lon, lat, lon), el: elev(d, altM, obs.altM) };
+    const altM = ac.ground || altFt == null ? obs.altM : altFt * FT;
+    return { ac, d, az: bearing(obs.lat, obs.lon, lat, lon), el: elev(d, altM, obs.altM), altFt };
   });
 }
 
@@ -60,7 +64,8 @@ export function rank(sky, az, el, maxOff = 45) {
     .filter((s) => s.el > -2)
     .map((s) => {
       const off = el == null ? Math.abs(diff(s.az, az)) * Math.cos(rad(s.el)) : skyAngle(az, el, s.az, s.el);
-      return { ...s, off, score: off + Math.min(10, s.d / 5000) };
+      // Estimated (lost) tracks are less certain, so rank them a little lower on a tie.
+      return { ...s, off, score: off + Math.min(10, s.d / 5000) + (s.ac.ghost ? 5 : 0) };
     })
     .filter((c) => c.off <= maxOff)
     .sort((a, b) => a.score - b.score);
@@ -93,9 +98,52 @@ export function parseFeed(json) {
       hex: String(a.hex ?? '').replace(/^~/, '').toLowerCase(), reg: s(a.r), type: s(a.t), desc: s(a.desc),
       call: s(a.flight), op: s(a.ownOp), lat, lon, altFt: ground ? null : n(a.alt_geom) ?? n(a.alt_baro), ground,
       gs: n(a.gs), track: n(a.track) ?? n(a.true_heading), ageS: n(a.seen_pos) ?? n(a.seen) ?? 0,
+      rate: n(a.baro_rate) ?? n(a.geom_rate), // ft/min
       src: s(a.type), // adsb_icao, mlat, tisb_..., adsr_... etc.
     }];
   });
   out.noPos = noPos; // aircraft heard but with no position (can't be placed in the sky)
   return out;
+}
+
+/** OpenSky /states/all response -> same shape as parseFeed. No registration (filled in later from adsbdb). */
+export function parseOpenSky(json) {
+  const now = typeof json?.time === 'number' ? json.time : Date.now() / 1000;
+  const rows = Array.isArray(json?.states) ? json.states : [];
+  return rows.flatMap((r) => {
+    if (!Array.isArray(r) || typeof r[5] !== 'number' || typeof r[6] !== 'number') return [];
+    const altM = typeof r[13] === 'number' ? r[13] : typeof r[7] === 'number' ? r[7] : null;
+    return [{
+      hex: String(r[0] ?? '').toLowerCase(), reg: null, type: null, desc: null,
+      call: typeof r[1] === 'string' && r[1].trim() ? r[1].trim() : null, op: null,
+      lat: r[6], lon: r[5], altFt: r[8] ? null : altM == null ? null : altM / 0.3048, ground: !!r[8],
+      gs: typeof r[9] === 'number' ? r[9] / 0.514444 : null, track: typeof r[10] === 'number' ? r[10] : null,
+      ageS: typeof r[3] === 'number' ? Math.max(0, now - r[3]) : 0,
+      rate: typeof r[11] === 'number' ? r[11] * 196.85 : null,
+      src: ['adsb', 'asterix', 'mlat', 'flarm'][r[16]] ?? null,
+    }];
+  });
+}
+
+/**
+ * Merge aircraft lists from several feeds by hex. Keeps the freshest position, but fills
+ * in missing fields (registration, type...) from whichever feed has them.
+ * Each input: { list, at } where `at` is the ms time the response arrived.
+ */
+export function mergeTraffic(inputs, now = Date.now()) {
+  const by = new Map();
+  for (const { list, at } of inputs) {
+    for (const ac of list ?? []) {
+      if (!ac.hex) continue;
+      const age = ac.ageS + (now - at) / 1000;
+      const cur = by.get(ac.hex);
+      if (!cur) { by.set(ac.hex, { ...ac, ageS: age }); continue; }
+      const fresher = age < cur.ageS;
+      const base = fresher ? { ...ac, ageS: age } : cur;
+      const other = fresher ? cur : ac;
+      for (const k of ['reg', 'type', 'desc', 'call', 'op', 'rate', 'gs', 'track', 'altFt']) if (base[k] == null && other[k] != null) base[k] = other[k];
+      by.set(ac.hex, base);
+    }
+  }
+  return [...by.values()];
 }

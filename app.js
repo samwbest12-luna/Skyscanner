@@ -1,6 +1,6 @@
-import { cameraDirection, diff, normReg, rank, skyPositions, wrap } from './geo.js?v=7';
-import { fetchNearby, lastRaw, lolKey, lookup, relayUrl, setLolKey, setRelayUrl } from './feeds.js?v=7';
-import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen } from './store.js?v=7';
+import { cameraDirection, diff, mergeTraffic, normReg, rank, skyPositions, wrap } from './geo.js?v=8';
+import { cachedReg, fetchNearby, fetchOpenSky, fillReg, lastRaw, lolKey, lookup, relayUrl, setLolKey, setRelayUrl } from './feeds.js?v=8';
+import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen } from './store.js?v=8';
 {
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -12,7 +12,7 @@ const st = {
   started: false, obs: null, gpsAcc: null,
   az: null, el: null, offset: null, absolute: false, rawCompass: null, compassAcc: null,
   traffic: [], fetchedAt: 0, feed: null, feedErr: null,
-  ranked: [], chosen: null, photo: null,
+  ranked: [], chosen: null, photo: null, recent: new Map(), liveCount: 0,
 };
 
 // ---------- routing ----------
@@ -81,16 +81,53 @@ async function start() {
 }
 
 // ---------- live traffic ----------
+// Sources: the relay (adsb.lol + others, merged) every 12 s, and OpenSky direct from the phone
+// every 30 s. Everything is merged by aircraft. Aircraft that drop out of coverage (typically low
+// on approach) are kept for up to 4 minutes as "estimated" tracks, flown on along their last
+// heading, speed and descent rate. Everything that passes near you is kept in a 15-minute
+// "recently near you" list so you can still pick the plane after it's gone.
 let pollTimer;
+const src = { relay: { list: [], at: 0 }, opensky: { list: [], at: 0, next: 0, off: false, err: null } };
+const history = new Map(); // hex -> { ac, seenAt }
+const GHOST_S = 240;
 async function poll() {
   clearTimeout(pollTimer);
   if (st.obs && !document.hidden) {
-    try {
-      const { list, feed } = await fetchNearby(st.obs.lat, st.obs.lon, 25);
-      Object.assign(st, { traffic: list, feed, fetchedAt: Date.now(), feedErr: null });
-    } catch (e) { st.feedErr = e.message; }
+    const now = Date.now();
+    const jobs = [fetchNearby(st.obs.lat, st.obs.lon, 25).then((r) => {
+      Object.assign(src.relay, { list: r.list, at: Date.now() });
+      Object.assign(st, { feed: r.feed, feeds: r.feeds, relayVersion: r.relayVersion, feedErr: null });
+    }).catch((e) => { st.feedErr = e.message; })];
+    if (!src.opensky.off && now >= src.opensky.next) {
+      src.opensky.next = now + 30000;
+      jobs.push(fetchOpenSky(st.obs.lat, st.obs.lon).then((list) => {
+        Object.assign(src.opensky, { list, at: Date.now(), err: null });
+      }).catch((e) => {
+        src.opensky.err = e.message;
+        if (e.soft) src.opensky.next = Date.now() + 15 * 60000;
+        else if (!src.opensky.at) src.opensky.off = true; // never worked: browser blocked, stop asking
+      }));
+    }
+    await Promise.all(jobs);
+    rebuildTraffic();
   }
   pollTimer = setTimeout(poll, 12000); // ~1000 req/day free adsb.lol key ≈ 3 h of spotting
+}
+function rebuildTraffic() {
+  const now = Date.now();
+  const live = mergeTraffic([src.relay, src.opensky].filter((x) => x.at && now - x.at < 60000), now);
+  const liveHex = new Set(live.map((a) => a.hex));
+  for (const a of live) { a.reg ??= cachedReg(a.hex); history.set(a.hex, { ac: a, seenAt: now }); }
+  const ghosts = [];
+  for (const [hex, h] of history) {
+    const lost = (now - h.seenAt) / 1000;
+    if (liveHex.has(hex)) continue;
+    if (lost > GHOST_S || h.ac.ground) { history.delete(hex); continue; }
+    ghosts.push({ ...h.ac, ghost: true, lostS: lost, ageS: h.ac.ageS + lost });
+  }
+  st.traffic = [...live, ...ghosts];
+  st.liveCount = live.length;
+  st.fetchedAt = now;
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && st.obs) poll(); });
 
@@ -106,6 +143,14 @@ function loop(t) {
     const sky = skyPositions(st.obs, st.traffic, (Date.now() - st.fetchedAt) / 1000);
     st.sky = sky;
     st.ranked = rank(sky, st.az, useTilt ? st.el : null);
+    const now = Date.now();
+    for (const p of sky) {
+      if (p.d > 20000 || p.el < 3) continue; // only things that were reasonably near and visible
+      const r = st.recent.get(p.ac.hex);
+      if (!r || p.el > r.maxEl) st.recent.set(p.ac.hex, { ac: p.ac, at: now, maxEl: p.el, d: p.d, az: p.az });
+      else r.at = now, r.ac = p.ac;
+    }
+    for (const [k, r] of st.recent) if (now - r.at > 15 * 60000) st.recent.delete(k);
   }
   const bits = [];
   if (!st.obs) bits.push('Getting GPS fix…');
@@ -115,10 +160,20 @@ function loop(t) {
   if (st.offset == null && st.rawCompass != null) bits.push('<span class="warn">Hold the phone flat for a second to calibrate the compass</span>');
   if (st.compassAcc != null && st.compassAcc > 20) bits.push(`<span class="warn">Compass ±${Math.round(st.compassAcc)}°: wave the phone in a figure 8</span>`);
   if (st.feedErr) bits.push(`<span class="err">No live data: ${esc(st.feedErr)}</span>`);
-  else if (st.fetchedAt) bits.push(`${st.traffic.length} aircraft within 25 nm${st.traffic.noPos ? ` (+${st.traffic.noPos} heard with no position)` : ''}`);
-  if (st.fetchedAt && !st.traffic.length && lastRaw.summary) bits.push(`<span class="warn">Debug: ${esc(lastRaw.summary)}</span>`);
+  if (st.fetchedAt) {
+    const ghosts = st.traffic.length - st.liveCount;
+    bits.push(`${st.liveCount} aircraft within 25 nm${ghosts ? ` + ${ghosts} estimated` : ''}`);
+    const srcs = [];
+    if (st.feeds) for (const [n, v] of Object.entries(st.feeds)) srcs.push(`${n} ${v.startsWith('ok') ? '✓' : '✗'}`);
+    srcs.push(`OpenSky ${src.opensky.at && !src.opensky.err ? '✓' : src.opensky.off ? '✗ blocked' : src.opensky.err ? '✗' : '…'}`);
+    bits.push(`<span class="small">${esc(srcs.join(' '))}</span>`);
+    if (st.relayVersion && st.relayVersion < 3) bits.push('<span class="warn">Update your Cloudflare relay script to use more feeds</span>');
+  }
+  if (st.fetchedAt && !st.liveCount && lastRaw.summary) bits.push(`<span class="warn">Debug: ${esc(lastRaw.summary)}</span>`);
   setStatus(bits.join(' · '));
-  if (st.feed) $('credit').innerHTML = `Live data: <a href="${st.feed.site}">${esc(st.feed.name)}</a> (personal, non-commercial use). Details: <a href="https://www.adsbdb.com">adsbdb.com</a>.`;
+  if (st.feed || src.opensky.at) $('credit').innerHTML = `Live data: ${[st.feed && esc(st.feed.name), src.opensky.at && 'The OpenSky Network'].filter(Boolean).join(', ')} (personal, non-commercial use). Details: <a href="https://www.adsbdb.com">adsbdb.com</a>.`;
+  // Look up registrations for the aircraft on screen that came without one (OpenSky-only).
+  for (const c of [st.ranked[0], ...(st.listItems ?? []), ...(st.recentItems ?? [])]) if (c && !c.ac.reg) fillReg(c.ac);
   drawRadar();
   renderCandidates();
 }
@@ -143,20 +198,44 @@ function drawRadar() {
     if (s.el < -2) continue;
     const [x, y] = pt(s.az, s.el);
     const top = s.ac.hex === topHex;
-    h += `<circle class="ac${top ? ' top' : ''}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${top ? 4 : 2.6}"/>`;
+    h += `<circle class="ac${top ? ' top' : ''}${s.ac.ghost ? ' ghost' : ''}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${top ? 4 : 2.6}"/>`;
     if (top || s.d < 15000) h += `<text class="lbl" x="${(x + 5).toFixed(1)}" y="${y.toFixed(1)}">${esc(s.ac.reg ?? s.ac.call ?? '')}</text>`;
   }
   svg.innerHTML = h;
 }
 
+const fmtAgo = (sec) => sec < 60 ? `${Math.round(sec)}s ago` : `${Math.round(sec / 60)} min ago`;
 const label = (ac) => ac.reg ?? ac.call ?? ac.hex.toUpperCase();
 function describe(c) {
-  const a = c.ac;
-  return [a.type, a.call, a.altFt != null ? `${(Math.round(a.altFt / 100) * 100).toLocaleString()} ft` : a.ground ? 'on ground' : null,
-    `${(c.d / 1000).toFixed(1)} km ${compass(c.az)}`, `${Math.round(c.el)}° up`, `${Math.round(c.off)}° off`].filter(Boolean).join(' · ');
+  const a = c.ac, alt = c.altFt ?? a.altFt;
+  return [a.ghost ? `estimated, lost ${fmtAgo(a.lostS)}` : null, a.type, a.call,
+    a.ground ? 'on ground' : alt != null ? `${(Math.round(alt / 100) * 100).toLocaleString()} ft` : null,
+    c.d != null ? `${(c.d / 1000).toFixed(1)} km ${compass(c.az)}` : null, c.el != null ? `${Math.round(c.el)}° up` : null,
+    c.off != null ? `${Math.round(c.off)}° off` : null].filter(Boolean).join(' · ');
 }
+let lastRecentKey = '';
+function renderRecent() {
+  const now = Date.now();
+  const items = [...st.recent.values()].sort((a, b) => b.at - a.at).slice(0, 12);
+  st.recentItems = items.map((r) => ({ ac: r.ac }));
+  const key = items.map((r) => r.ac.hex + (r.ac.reg ?? '') + Math.round((now - r.at) / 30000)).join();
+  if (key === lastRecentKey) return;
+  lastRecentKey = key;
+  $('recent-h').hidden = !items.length;
+  $('recent').innerHTML = items.map((r, i) => {
+    const a = r.ac;
+    const sub = [a.type, a.call, `closest ${(r.d / 1000).toFixed(1)} km ${compass(r.az)}, ${Math.round(r.maxEl)}° up`, now - r.at < 15000 ? 'now' : fmtAgo((now - r.at) / 1000)].filter(Boolean).join(' · ');
+    return `<li><button data-i="${i}"><span class="txt"><span class="r">${esc(label(a))}</span><span class="sub">${esc(sub)}</span></span></button></li>`;
+  }).join('');
+}
+$('recent').addEventListener('click', (e) => {
+  const i = e.target.closest('button')?.dataset.i;
+  const r = i != null && st.recentItems?.[i];
+  if (r) choose(r.ac, null, 'recent');
+});
 let lastListKey = '';
 function renderCandidates() {
+  renderRecent();
   const [best, ...rest] = st.ranked;
   const b = $('best');
   b.disabled = !best;

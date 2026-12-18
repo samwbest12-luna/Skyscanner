@@ -1,15 +1,36 @@
-// Skyscanner relay: a Cloudflare Worker that fetches flight data for the web app.
+// Skyscanner relay (v3): a Cloudflare Worker that fetches flight data for the web app.
 // Browsers can't call the ADS-B feeds directly (no CORS), so the app asks this instead.
 // Only answers the app's own site, and only two fixed kinds of request, so it isn't an open proxy.
 const ALLOWED_ORIGIN = 'https://samwbest12-luna.github.io';
+const VERSION = '3';
 
-// adsb.lol first: with a free key (www.adsb.lol/mmb, sent by the app as ?key=) it accepts
-// requests from Cloudflare. adsb.fi and airplanes.live block Cloudflare's IPs (HTTP 403).
+// All feeds are asked at once and the results merged, so a plane any one of them hears shows up.
+// adsb.lol needs the free key (sent by the app as ?key=). adsb.fi and airplanes.live currently
+// refuse Cloudflare's IPs (HTTP 403); they're still tried in case that changes.
 const FEEDS = [
   ['adsb.lol', (la, lo, nm) => `https://api.adsb.lol/v2/point/${la}/${lo}/${nm}`],
   ['adsb.fi', (la, lo, nm) => `https://opendata.adsb.fi/api/v3/lat/${la}/lon/${lo}/dist/${nm}`],
   ['airplanes.live', (la, lo, nm) => `https://api.airplanes.live/v2/point/${la}/${lo}/${nm}`],
+  ['adsb.one', (la, lo, nm) => `https://api.adsb.one/v2/point/${la}/${lo}/${nm}`],
 ];
+
+async function getFeed(name, url, key) {
+  const headers = { 'User-Agent': 'skyscanner-personal-relay', Accept: 'application/json' };
+  if (key && name === 'adsb.lol') headers['x-api-key'] = key;
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 6000);
+  try {
+    const r = await fetch(url, { headers, signal: ctl.signal });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const data = await r.json();
+    const ac = Array.isArray(data.ac) ? data.ac : Array.isArray(data.aircraft) ? data.aircraft : [];
+    return { name, ac };
+  } catch (e) {
+    throw new Error(`${name}: ${e.name === 'AbortError' ? 'timeout' : e.message}`);
+  } finally {
+    clearTimeout(t);
+  }
+}
 
 export default {
   async fetch(req) {
@@ -17,7 +38,7 @@ export default {
       'Access-Control-Allow-Origin': ALLOWED_ORIGIN,
       'Access-Control-Allow-Methods': 'GET',
       'Access-Control-Expose-Headers': 'X-Relay-Version',
-      'X-Relay-Version': '2',
+      'X-Relay-Version': VERSION,
       'Vary': 'Origin',
     };
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
@@ -25,26 +46,36 @@ export default {
       new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json', ...extra } });
     const url = new URL(req.url);
 
-    // /near?lat=51.47&lon=-0.45&nm=25
+    // /near?lat=51.47&lon=-0.45&nm=25&key=...
     if (url.pathname === '/near') {
       const la = Number(url.searchParams.get('lat')), lo = Number(url.searchParams.get('lon'));
       const nm = Math.min(50, Math.max(1, Number(url.searchParams.get('nm')) || 25));
       if (!(Math.abs(la) <= 90 && Math.abs(lo) <= 180)) return json({ error: 'bad lat/lon' }, 400);
       const key = (url.searchParams.get('key') || '').replace(/[^A-Za-z0-9._-]/g, '').slice(0, 200);
-      const errors = [];
-      for (const [name, make] of FEEDS) {
-        try {
-          const headers = { 'User-Agent': 'skyscanner-personal-relay', Accept: 'application/json' };
-          if (key && name === 'adsb.lol') headers['x-api-key'] = key;
-          const r = await fetch(make(la.toFixed(4), lo.toFixed(4), nm), { headers });
-          if (!r.ok) throw new Error(`HTTP ${r.status}`);
-          const data = await r.json();
-          return json({ feed: name, ...data }, 200, { 'Cache-Control': 'no-store' });
-        } catch (e) {
-          errors.push(`${name}: ${e.message}`);
+      const results = await Promise.allSettled(FEEDS.map(([name, make]) => getFeed(name, make(la.toFixed(4), lo.toFixed(4), nm), key)));
+      const feeds = {};
+      const byHex = new Map();
+      results.forEach((r, i) => {
+        const name = FEEDS[i][0];
+        if (r.status === 'rejected') { feeds[name] = String(r.reason?.message || r.reason).replace(`${name}: `, ''); return; }
+        feeds[name] = `ok ${r.value.ac.length}`;
+        for (const a of r.value.ac) {
+          const hex = String(a.hex || '').toLowerCase();
+          if (!hex) continue;
+          const cur = byHex.get(hex);
+          const age = a.seen_pos ?? a.seen ?? 99;
+          if (!cur) { byHex.set(hex, { ...a, _src: name }); continue; }
+          const curAge = cur.seen_pos ?? cur.seen ?? 99;
+          const [best, other] = age < curAge && a.lat != null ? [{ ...a, _src: name }, cur] : [cur, a];
+          for (const k of ['r', 't', 'desc', 'ownOp', 'flight']) if (best[k] == null && other[k] != null) best[k] = other[k];
+          byHex.set(hex, best);
         }
-      }
-      return json({ error: errors.join(' · ') }, 502);
+      });
+      const ok = Object.values(feeds).some((v) => v.startsWith('ok'));
+      const summary = Object.entries(feeds).map(([n, v]) => `${n}: ${v}`).join(' · ');
+      if (!ok) return json({ error: summary, feeds }, 502);
+      const working = Object.keys(feeds).filter((n) => feeds[n].startsWith('ok'));
+      return json({ feed: working.join(' + '), feeds, ac: [...byHex.values()] }, 200, { 'Cache-Control': 'no-store' });
     }
 
     // /aircraft/G-EUPT  or  /aircraft/406B8E
@@ -54,6 +85,6 @@ export default {
       return new Response(r.body, { status: r.status, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'max-age=86400' } });
     }
 
-    return json({ ok: true, usage: '/near?lat=..&lon=..&nm=25 or /aircraft/REG' });
+    return json({ ok: true, version: VERSION, usage: '/near?lat=..&lon=..&nm=25&key=.. or /aircraft/REG' });
   },
 };

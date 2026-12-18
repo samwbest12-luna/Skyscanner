@@ -1,4 +1,4 @@
-import { parseFeed } from './geo.js?v=7';
+import { parseFeed, parseOpenSky } from './geo.js?v=8';
 
 // The ADS-B feeds don't allow browser (CORS) requests, so the app talks to a small
 // Cloudflare Worker relay (relay/worker.js) that fetches adsb.fi, then airplanes.live,
@@ -61,8 +61,34 @@ export async function fetchNearby(lat, lon, nm = 25) {
   const old = key && r.headers.get('X-Relay-Version') == null;
   if (!r.ok) throw new Error((old ? 'Your Cloudflare relay is running the OLD script, so it ignores the key. Update it. ' : '') + (body.error || `relay HTTP ${r.status}`));
   const name = body.feed ?? 'ADS-B';
-  return { list: parseFeed(body), feed: { name, site: FEED_SITES[name] ?? 'https://adsb.fi' } };
+  const version = Number(r.headers.get('X-Relay-Version') ?? 1);
+  return { list: parseFeed(body), feed: { name, site: FEED_SITES[name.split(' + ')[0]] ?? 'https://adsb.lol' }, feeds: body.feeds ?? null, relayVersion: version };
 }
+
+/**
+ * OpenSky Network, straight from the phone (it blocks cloud servers, so not via the relay).
+ * Anonymous: 400 credits/day, 1 credit per call for a box this size, so we poll it every 30 s.
+ * Throws if the browser can't reach it (e.g. no CORS); the app then just stops asking.
+ */
+export async function fetchOpenSky(lat, lon) {
+  const dLat = 0.4, dLon = 0.65; // ~45 km box, under 25 sq° = 1 credit
+  const q = `lamin=${(lat - dLat).toFixed(3)}&lomin=${(lon - dLon).toFixed(3)}&lamax=${(lat + dLat).toFixed(3)}&lomax=${(lon + dLon).toFixed(3)}`;
+  const r = await get(`https://opensky-network.org/api/states/all?${q}`);
+  if (r.status === 429) throw Object.assign(new Error('OpenSky daily limit reached'), { soft: true });
+  if (!r.ok) throw new Error(`OpenSky HTTP ${r.status}`);
+  return parseOpenSky(await r.json());
+}
+
+const regCache = new Map(); // hex -> reg | null | Promise
+/** Fill in registrations for aircraft that came without one (OpenSky), via adsbdb by hex. */
+export function fillReg(ac, onDone) {
+  if (ac.reg || !ac.hex) return;
+  const c = regCache.get(ac.hex);
+  if (c === undefined) {
+    regCache.set(ac.hex, lookup(ac.hex).then((d) => { regCache.set(ac.hex, d?.reg ?? null); if (d) { ac.reg ??= d.reg; ac.type ??= d.icao; ac.op ??= d.owner; } onDone?.(); }));
+  } else if (typeof c === 'string') ac.reg = c;
+}
+export function cachedReg(hex) { const c = regCache.get(hex); return typeof c === 'string' ? c : null; }
 
 /** adsbdb.com aircraft details by registration or Mode-S hex, via the relay. null if unknown or unreachable. */
 export async function lookup(regOrHex) {

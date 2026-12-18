@@ -8,8 +8,9 @@ It runs in Safari. No app store, no computer. Open the GitHub Pages link, tap **
 
 1. GPS gives your position. The device orientation gives where the back camera points (azimuth and elevation).
 2. Every 5 s it pulls aircraft within 25 nm from a free community ADS-B feed: [adsb.fi](https://adsb.fi), then [airplanes.live](https://airplanes.live), then [adsb.lol](https://adsb.lol), using whichever works. All are personal, non-commercial use only. The feeds block direct browser requests (no CORS), so the app goes through a small Cloudflare Worker relay (`relay/worker.js`). Its URL is entered once under My log.
-3. Positions are extrapolated for data age, converted to azimuth and elevation in your sky, and ranked by angular miss from where you're pointing. It's shown on a heading-up sky radar.
-4. Tap the match. Details come from [adsbdb.com](https://www.adsbdb.com). Sightings, with photos, are stored on the phone in IndexedDB, and you can export them as CSV.
+3. Feeds are merged: the relay asks adsb.lol, adsb.fi, airplanes.live and adsb.one at once (whichever answer), and the phone also asks OpenSky directly every 30 s (it blocks cloud servers). Planes that drop out of coverage, usually low on approach, are kept for 4 minutes as dashed "estimated" tracks, flown on along their last heading, speed and descent rate. Everything that passed within 20 km stays in a 15-minute "Recently near you" list.
+4. Positions are extrapolated for data age, converted to azimuth and elevation in your sky, and ranked by angular miss from where you're pointing. It's shown on a heading-up sky radar.
+5. Tap the match. Details come from [adsbdb.com](https://www.adsbdb.com). Sightings, with photos, are stored on the phone in IndexedDB, and you can export them as CSV.
 
 ## Files
 

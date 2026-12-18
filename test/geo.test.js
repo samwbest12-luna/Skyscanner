@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bearing, cameraDirection, dist, elev, normReg, parseFeed, rank, skyAngle, skyPositions } from '../geo.js';
+import { bearing, cameraDirection, dist, elev, mergeTraffic, normReg, parseFeed, parseOpenSky, rank, skyAngle, skyPositions } from '../geo.js';
 const near = (a, b, t) => assert.ok(Math.abs(a - b) <= t, `${a} vs ${b}`);
 const angNear = (a, b, t) => near(((a - b + 540) % 360) - 180, 0, t);
 
@@ -44,4 +44,30 @@ test('feed parsing', () => {
     { hex: '~abc123', alt_baro: 'ground', lat: 51.47, lon: -0.45 }, { hex: 'x', r: 'G-XXXX' }] });
   assert.equal(l.length, 2); assert.equal(l[0].call, 'BAW123'); assert.equal(l[0].altFt, 12350);
   assert.equal(l[1].hex, 'abc123'); assert.equal(l[1].altFt, null);
+});
+
+test('opensky parsing', () => {
+  const l = parseOpenSky({ time: 1000, states: [
+    ['4ca1fa', 'RYR87LQ ', 'Ireland', 995, 999, -0.3, 51.4, 600, false, 75, 270, -3.5, null, 640, null, false, 2, 0],
+    ['abc', null, 'X', null, 999, null, null, null, true, 0, 0, 0, null, null, null, false, 0, 0]] });
+  assert.equal(l.length, 1);
+  assert.equal(l[0].call, 'RYR87LQ'); near(l[0].altFt, 2100, 1); near(l[0].gs, 145.8, 0.1); near(l[0].ageS, 5, 0.01);
+  near(l[0].rate, -689, 1); assert.equal(l[0].src, 'mlat');
+});
+test('merge keeps freshest position and fills gaps', () => {
+  const a = { ...ac('4ca1fa', 'EI-DVM', 51.4, -0.3, 2000), ageS: 10, call: null };
+  const b = { ...ac('4ca1fa', null, 51.41, -0.31, 1800), ageS: 1, call: 'RYR87LQ', type: null };
+  const c = ac('zzz', 'G-ONLY', 51, 0, 1000);
+  const m = mergeTraffic([{ list: [a, c], at: 1000 }, { list: [b], at: 1000 }], 1000);
+  assert.equal(m.length, 2);
+  const x = m.find((q) => q.hex === '4ca1fa');
+  assert.equal(x.lat, 51.41); assert.equal(x.reg, 'EI-DVM'); assert.equal(x.call, 'RYR87LQ'); assert.equal(x.type, 'A320');
+});
+test('ghost tracks extrapolate further, including descent', () => {
+  const g = { ...ac('g', 'G-GHST', 51.5, 0.1, 3000), gs: 150, track: 270, rate: -700, ageS: 120, ghost: true };
+  const [p] = skyPositions({ lat: 51.5, lon: 0, altM: 0 }, [g]);
+  near(p.altFt, 3000 - 1400, 1);
+  near(p.d / 1000, Math.abs(6.94 - 150 * 0.514444 * 120 / 1000), 0.1); // flew past overhead
+  const [q] = skyPositions({ lat: 51.5, lon: 0, altM: 0 }, [{ ...g, ghost: false }]);
+  near(q.altFt, 3000, 0.01); // non-ghost older than 60 s is not extrapolated
 });
