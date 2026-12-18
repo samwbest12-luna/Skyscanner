@@ -1,44 +1,45 @@
 import { parseFeed } from './geo.js';
 
-// Three free community ADS-B feeds with the same (ADSBexchange v2) format. All are
-// personal / non-commercial use. We try them in order, remember the one that works,
-// and fall back if it fails (e.g. if a feed doesn't allow browser requests).
-export const FEEDS = [
-  { name: 'adsb.fi', site: 'https://adsb.fi', url: (la, lo, nm) => `https://opendata.adsb.fi/api/v3/lat/${la}/lon/${lo}/dist/${nm}` },
-  { name: 'airplanes.live', site: 'https://airplanes.live', url: (la, lo, nm) => `https://api.airplanes.live/v2/point/${la}/${lo}/${nm}` },
-  { name: 'adsb.lol', site: 'https://adsb.lol', url: (la, lo, nm) => `https://api.adsb.lol/v2/point/${la}/${lo}/${nm}` },
-];
+// The ADS-B feeds don't allow browser (CORS) requests, so the app talks to a small
+// Cloudflare Worker relay (relay/worker.js) that fetches adsb.fi, then airplanes.live,
+// then adsb.lol. The relay URL is entered once in the app and kept on the phone.
+export const FEED_SITES = { 'adsb.fi': 'https://adsb.fi', 'airplanes.live': 'https://airplanes.live', 'adsb.lol': 'https://adsb.lol' };
+const DEFAULT_RELAY = '';
 
-let preferred = Number(localStorageGet('feed') ?? 0);
-function localStorageGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
-function localStorageSet(k, v) { try { localStorage.setItem(k, v); } catch {} }
+function lsGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
+function lsSet(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch {} }
 
-export async function fetchNearby(lat, lon, nm = 25) {
-  const la = lat.toFixed(4), lo = lon.toFixed(4);
-  const order = [preferred, ...FEEDS.keys()].filter((v, i, a) => a.indexOf(v) === i);
-  const errors = [];
-  for (const i of order) {
-    const f = FEEDS[i];
-    try {
-      const ctl = new AbortController();
-      const timer = setTimeout(() => ctl.abort(), 8000);
-      const r = await fetch(f.url(la, lo, nm), { signal: ctl.signal });
-      clearTimeout(timer);
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const list = parseFeed(await r.json());
-      if (i !== preferred) { preferred = i; localStorageSet('feed', String(i)); }
-      return { list, feed: f };
-    } catch (e) {
-      errors.push(`${f.name}: ${e.name === 'TypeError' ? 'blocked or offline' : e.message}`);
-    }
-  }
-  throw new Error(errors.join(' · '));
+export function relayUrl() { return (lsGet('relay') || DEFAULT_RELAY).replace(/\/+$/, ''); }
+export function setRelayUrl(u) {
+  u = String(u || '').trim();
+  if (u && !/^https?:\/\//i.test(u)) u = `https://${u}`;
+  lsSet('relay', u.replace(/\/+$/, ''));
 }
 
-/** adsbdb.com aircraft details by registration or Mode-S hex. null if unknown or unreachable. */
+async function get(url) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 10000);
+  try { return await fetch(url, { signal: ctl.signal }); } finally { clearTimeout(t); }
+}
+
+export async function fetchNearby(lat, lon, nm = 25) {
+  const base = relayUrl();
+  if (!base) throw new Error('No relay set up yet. Add it under My log');
+  let r;
+  try { r = await get(`${base}/near?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&nm=${nm}`); }
+  catch (e) { throw new Error(e.name === 'AbortError' ? 'relay timed out' : 'relay unreachable (check the URL)'); }
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.error || `relay HTTP ${r.status}`);
+  const name = body.feed ?? 'ADS-B';
+  return { list: parseFeed(body), feed: { name, site: FEED_SITES[name] ?? 'https://adsb.fi' } };
+}
+
+/** adsbdb.com aircraft details by registration or Mode-S hex, via the relay. null if unknown or unreachable. */
 export async function lookup(regOrHex) {
+  const base = relayUrl();
+  if (!base) return null;
   try {
-    const r = await fetch(`https://api.adsbdb.com/v0/aircraft/${encodeURIComponent(regOrHex)}`);
+    const r = await get(`${base}/aircraft/${encodeURIComponent(regOrHex)}`);
     if (!r.ok) return null;
     const a = (await r.json())?.response?.aircraft;
     return a ? {

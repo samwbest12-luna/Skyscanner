@@ -1,5 +1,5 @@
 import { cameraDirection, diff, normReg, rank, skyPositions, wrap } from './geo.js';
-import { FEEDS, fetchNearby, lookup } from './feeds.js';
+import { fetchNearby, lookup, relayUrl, setRelayUrl } from './feeds.js';
 import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen } from './store.js';
 {
 const $ = (id) => document.getElementById(id);
@@ -281,6 +281,22 @@ $('export').addEventListener('click', async () => {
   if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch {} }
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(file), download: file.name });
   a.click();
+});
+
+// ---------- relay setting ----------
+$('relay-url').value = relayUrl();
+$('relay-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  setRelayUrl($('relay-url').value);
+  $('relay-url').value = relayUrl();
+  const msg = $('relay-msg');
+  if (!relayUrl()) { msg.textContent = 'Relay removed.'; return; }
+  msg.textContent = 'Testing…';
+  try {
+    const { list, feed } = await fetchNearby(st.obs?.lat ?? 51.47, st.obs?.lon ?? -0.45, 25);
+    msg.textContent = `Working: ${list.length} aircraft from ${feed.name}${st.obs ? ' near you' : ' near Heathrow (test)'}.`;
+    if (st.obs) poll();
+  } catch (err) { msg.textContent = `Not working: ${err.message}`; }
 });
 
 // ---------- boot ----------

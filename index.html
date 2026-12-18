@@ -77,6 +77,15 @@
     <div class="row">
       <button id="export" class="ghost">Export CSV</button>
     </div>
+    <form id="relay-form" class="settings">
+      <h3>Flight data relay</h3>
+      <p class="small">The address of your Cloudflare relay, like <code>skyscanner-relay.yourname.workers.dev</code>.</p>
+      <div class="row">
+        <input id="relay-url" inputmode="url" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="your-relay.workers.dev">
+        <button>Save</button>
+      </div>
+      <p class="small" id="relay-msg"></p>
+    </form>
     <p class="small">Your log is stored on this phone only. Add the app to your Home Screen so Safari doesn't clear it, and export now and then.</p>
   </section>
 </main>

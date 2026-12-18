@@ -7,7 +7,7 @@ It runs in Safari. No app store, no computer. Open the GitHub Pages link, tap **
 ## How it works
 
 1. GPS gives your position. The device orientation gives where the back camera points (azimuth and elevation).
-2. Every 5 s it pulls aircraft within 25 nm from a free community ADS-B feed: [adsb.fi](https://adsb.fi), then [airplanes.live](https://airplanes.live), then [adsb.lol](https://adsb.lol), using whichever works. All are personal, non-commercial use only.
+2. Every 5 s it pulls aircraft within 25 nm from a free community ADS-B feed: [adsb.fi](https://adsb.fi), then [airplanes.live](https://airplanes.live), then [adsb.lol](https://adsb.lol), using whichever works. All are personal, non-commercial use only. The feeds block direct browser requests (no CORS), so the app goes through a small Cloudflare Worker relay (`relay/worker.js`). Its URL is entered once under My log.
 3. Positions are extrapolated for data age, converted to azimuth and elevation in your sky, and ranked by angular miss from where you're pointing. It's shown on a heading-up sky radar.
 4. Tap the match. Details come from [adsbdb.com](https://www.adsbdb.com). Sightings, with photos, are stored on the phone in IndexedDB, and you can export them as CSV.
 
@@ -23,5 +23,11 @@ Run the tests with `npm test` (Node 20+). No build step.
 ## Known guesses (verify outside)
 
 - **iOS compass**: Safari gives orientation relative to an arbitrary start, so the app learns the north offset from `webkitCompassHeading` whenever the phone is held fairly flat. Hold it flat for a second before raising it. Until then it uses the raw compass heading.
-- **Feeds from a browser**: whether each feed allows browser requests (CORS) is untested. The status line says which feed is working, or why none is.
 - **Storage**: Safari may clear site data after 7 days without a visit unless the app is on the Home Screen. Export now and then.
+
+## Setting up the relay (free Cloudflare account, works from an iPhone)
+
+1. Sign up at dash.cloudflare.com.
+2. Go to Workers & Pages, then Create, then Create Worker (start from Hello World). Name it `skyscanner-relay` and Deploy.
+3. Tap Edit code, replace everything with `relay/worker.js`, then Deploy.
+4. Copy the worker's `*.workers.dev` address into the app under My log, then Flight data relay, then Save.
