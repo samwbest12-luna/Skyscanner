@@ -1,5 +1,5 @@
 import { cameraDirection, diff, normReg, rank, skyPositions, wrap } from './geo.js';
-import { fetchNearby, lookup, relayUrl, setRelayUrl } from './feeds.js';
+import { fetchNearby, lolKey, lookup, relayUrl, setLolKey, setRelayUrl } from './feeds.js';
 import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen } from './store.js';
 {
 const $ = (id) => document.getElementById(id);
@@ -90,7 +90,7 @@ async function poll() {
       Object.assign(st, { traffic: list, feed, fetchedAt: Date.now(), feedErr: null });
     } catch (e) { st.feedErr = e.message; }
   }
-  pollTimer = setTimeout(poll, 5000);
+  pollTimer = setTimeout(poll, 12000); // ~1000 req/day free adsb.lol key ≈ 3 h of spotting
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && st.obs) poll(); });
 
@@ -285,12 +285,14 @@ $('export').addEventListener('click', async () => {
 
 // ---------- relay setting ----------
 $('relay-url').value = relayUrl();
+$('lol-key').value = lolKey();
 $('relay-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   setRelayUrl($('relay-url').value);
+  setLolKey($('lol-key').value);
   $('relay-url').value = relayUrl();
   const msg = $('relay-msg');
-  if (!relayUrl()) { msg.textContent = 'Relay removed.'; return; }
+  if (!relayUrl() && !lolKey()) { msg.textContent = 'Nothing set.'; return; }
   msg.textContent = 'Testing…';
   try {
     const { list, feed } = await fetchNearby(st.obs?.lat ?? 51.47, st.obs?.lon ?? -0.45, 25);

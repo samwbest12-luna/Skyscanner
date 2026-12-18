@@ -30,4 +30,5 @@ Run the tests with `npm test` (Node 20+). No build step.
 1. Sign up at dash.cloudflare.com.
 2. Go to Workers & Pages, then Create, then Create Worker (start from Hello World). Name it `skyscanner-relay` and Deploy.
 3. Tap Edit code, replace everything with `relay/worker.js`, then Deploy.
-4. Copy the worker's `*.workers.dev` address into the app under My log, then Flight data relay, then Save.
+4. Copy the worker's `*.workers.dev` address into the app under My log, then Flight data relay.
+5. adsb.fi and airplanes.live block Cloudflare (HTTP 403), and adsb.lol rate-limits it without a key. Get a free Anonymous key at https://www.adsb.lol/mmb (no signup, lasts a month), paste it in the adsb.lol key box and tap Save.

@@ -2,12 +2,15 @@ import { parseFeed } from './geo.js';
 
 // The ADS-B feeds don't allow browser (CORS) requests, so the app talks to a small
 // Cloudflare Worker relay (relay/worker.js) that fetches adsb.fi, then airplanes.live,
-// then adsb.lol. The relay URL is entered once in the app and kept on the phone.
+// then adsb.lol. With a free adsb.lol key the app first tries adsb.lol directly. The relay URL is entered once in the app and kept on the phone.
 export const FEED_SITES = { 'adsb.fi': 'https://adsb.fi', 'airplanes.live': 'https://airplanes.live', 'adsb.lol': 'https://adsb.lol' };
 const DEFAULT_RELAY = '';
 
 function lsGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
 function lsSet(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch {} }
+
+export function lolKey() { return lsGet('lolkey') || ''; }
+export function setLolKey(k) { lsSet('lolkey', String(k || '').trim()); }
 
 export function relayUrl() { return (lsGet('relay') || DEFAULT_RELAY).replace(/\/+$/, ''); }
 export function setRelayUrl(u) {
@@ -16,17 +19,33 @@ export function setRelayUrl(u) {
   lsSet('relay', u.replace(/\/+$/, ''));
 }
 
-async function get(url) {
+async function get(url, headers) {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), 10000);
-  try { return await fetch(url, { signal: ctl.signal }); } finally { clearTimeout(t); }
+  try { return await fetch(url, { signal: ctl.signal, headers }); } finally { clearTimeout(t); }
 }
 
+let directWorks = null; // null = untested, true/false after first try
+
 export async function fetchNearby(lat, lon, nm = 25) {
+  const la = lat.toFixed(4), lo = lon.toFixed(4), key = lolKey();
+  // 1. With an adsb.lol key, try straight from the phone (no relay needed if adsb.lol allows it).
+  if (key && directWorks !== false) {
+    try {
+      const r = await get(`https://api.adsb.lol/v2/point/${la}/${lo}/${nm}`, { 'x-api-key': key });
+      if (r.ok) { directWorks = true; return { list: parseFeed(await r.json()), feed: { name: 'adsb.lol', site: FEED_SITES['adsb.lol'] } }; }
+      if (r.status === 401 || r.status === 403) throw new Error(`adsb.lol rejected the key (HTTP ${r.status})`);
+      if (directWorks === null) directWorks = false;
+    } catch (e) {
+      if (String(e.message).startsWith('adsb.lol rejected')) throw e;
+      if (directWorks === null) directWorks = false;
+    }
+  }
+  // 2. Through the Cloudflare relay.
   const base = relayUrl();
-  if (!base) throw new Error('No relay set up yet. Add it under My log');
+  if (!base) throw new Error('No relay or key set up yet. Add them under My log');
   let r;
-  try { r = await get(`${base}/near?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&nm=${nm}`); }
+  try { r = await get(`${base}/near?lat=${la}&lon=${lo}&nm=${nm}${key ? `&key=${encodeURIComponent(key)}` : ''}`); }
   catch (e) { throw new Error(e.name === 'AbortError' ? 'relay timed out' : 'relay unreachable (check the URL)'); }
   const body = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(body.error || `relay HTTP ${r.status}`);
