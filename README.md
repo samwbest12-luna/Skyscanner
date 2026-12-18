@@ -39,3 +39,11 @@ When changing any .js or .css file, bump the `?v=` number everywhere (index.html
 ## Airport board (optional, for low planes)
 
 "Check airport arrivals and departures" lists what landed or took off at your nearest airport within 20 minutes of now, with registrations, from [AeroDataBox](https://aerodatabox.com) via RapidAPI (free BASIC plan: 400 units a month, 2 per board). The relay caches each board for 45 minutes. To switch it on, add your RapidAPI key to the Cloudflare Worker as a secret called `RAPIDAPI_KEY` (Worker, then Settings, then Variables and Secrets, then Add, then type Secret). The key never goes in the app or this repo.
+
+## Relay hosting
+
+The relay logic is in `relay/core.js` and runs on either host:
+- **Cloudflare Workers** (`relay/worker.js`, `relay/wrangler.toml`): auto-deploys from GitHub via Workers Builds.
+- **Vercel** (`api/relay.js`, `vercel.json`): import the repo in Vercel and it deploys as is. It also serves the web app itself.
+
+Open `/test` on either relay to see which flight feeds answer from that host.
