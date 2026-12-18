@@ -84,14 +84,18 @@ export function parseFeed(json) {
   const list = Array.isArray(json?.ac) ? json.ac : Array.isArray(json?.aircraft) ? json.aircraft : [];
   const s = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
   const n = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-  return list.flatMap((a) => {
+  let noPos = 0;
+  const out = list.flatMap((a) => {
     const lat = n(a.lat) ?? n(a.lastPosition?.lat), lon = n(a.lon) ?? n(a.lastPosition?.lon);
-    if (lat == null || lon == null) return [];
+    if (lat == null || lon == null) { noPos++; return []; }
     const ground = a.alt_baro === 'ground';
     return [{
       hex: String(a.hex ?? '').replace(/^~/, '').toLowerCase(), reg: s(a.r), type: s(a.t), desc: s(a.desc),
       call: s(a.flight), op: s(a.ownOp), lat, lon, altFt: ground ? null : n(a.alt_geom) ?? n(a.alt_baro), ground,
       gs: n(a.gs), track: n(a.track) ?? n(a.true_heading), ageS: n(a.seen_pos) ?? n(a.seen) ?? 0,
+      src: s(a.type), // adsb_icao, mlat, tisb_..., adsr_... etc.
     }];
   });
+  out.noPos = noPos; // aircraft heard but with no position (can't be placed in the sky)
+  return out;
 }

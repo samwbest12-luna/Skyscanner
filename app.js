@@ -1,6 +1,6 @@
-import { cameraDirection, diff, normReg, rank, skyPositions, wrap } from './geo.js?v=6';
-import { fetchNearby, lastRaw, lolKey, lookup, relayUrl, setLolKey, setRelayUrl } from './feeds.js?v=6';
-import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen } from './store.js?v=6';
+import { cameraDirection, diff, normReg, rank, skyPositions, wrap } from './geo.js?v=7';
+import { fetchNearby, lastRaw, lolKey, lookup, relayUrl, setLolKey, setRelayUrl } from './feeds.js?v=7';
+import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen } from './store.js?v=7';
 {
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -115,7 +115,7 @@ function loop(t) {
   if (st.offset == null && st.rawCompass != null) bits.push('<span class="warn">Hold the phone flat for a second to calibrate the compass</span>');
   if (st.compassAcc != null && st.compassAcc > 20) bits.push(`<span class="warn">Compass ±${Math.round(st.compassAcc)}°: wave the phone in a figure 8</span>`);
   if (st.feedErr) bits.push(`<span class="err">No live data: ${esc(st.feedErr)}</span>`);
-  else if (st.fetchedAt) bits.push(`${st.traffic.length} aircraft within 25 nm`);
+  else if (st.fetchedAt) bits.push(`${st.traffic.length} aircraft within 25 nm${st.traffic.noPos ? ` (+${st.traffic.noPos} heard with no position)` : ''}`);
   if (st.fetchedAt && !st.traffic.length && lastRaw.summary) bits.push(`<span class="warn">Debug: ${esc(lastRaw.summary)}</span>`);
   setStatus(bits.join(' · '));
   if (st.feed) $('credit').innerHTML = `Live data: <a href="${st.feed.site}">${esc(st.feed.name)}</a> (personal, non-commercial use). Details: <a href="https://www.adsbdb.com">adsbdb.com</a>.`;
