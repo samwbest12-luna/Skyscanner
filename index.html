@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Skyscanner</title>
+<meta name="description" content="Point your phone at a plane to identify it from live ADS-B data, then log the sighting.">
+<meta name="theme-color" content="#0a1a33">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Skyscanner">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Skyscanner</h1>
+  <nav>
+    <a href="#spot" id="nav-spot">Spot</a>
+    <a href="#log" id="nav-log">My log</a>
+  </nav>
+</header>
+
+<main>
+  <section id="view-start" class="view">
+    <svg class="hero" viewBox="0 0 200 200" aria-hidden="true">
+      <circle cx="100" cy="100" r="92" class="ring"/><circle cx="100" cy="100" r="61" class="ring"/><circle cx="100" cy="100" r="30" class="ring"/>
+      <path d="M100 100 L60 18 A92 92 0 0 1 140 18 Z" class="cone"/>
+      <path d="M100 52 l4 10 22 9 v5 l-22 -5 -1 15 7 6 v4 l-10 -3 -10 3 v-4 l7 -6 -1 -15 -22 5 v-5 l22 -9z" class="plane"/>
+    </svg>
+    <h2>Point at a plane. Get its registration.</h2>
+    <p>Uses your location, compass and live ADS-B data to work out which aircraft you're looking at.</p>
+    <button id="start" class="big">Start spotting</button>
+    <p class="small">You'll be asked for location and motion access. Works best added to your Home Screen: Share, then Add to Home Screen.</p>
+  </section>
+
+  <section id="view-spot" class="view" hidden>
+    <div class="status" id="status">Getting GPS fix…</div>
+    <svg id="radar" viewBox="-110 -110 220 220" aria-label="Sky view, direction you're facing at the top"></svg>
+    <button id="best" class="best" disabled>
+      <span class="label" id="best-label">Hold the phone up with the camera facing the plane</span>
+      <span class="reg" id="best-reg"></span>
+      <span class="sub" id="best-sub"></span>
+    </button>
+    <label class="toggle"><input type="checkbox" id="use-tilt" checked> Use phone tilt</label>
+    <h3 id="others-h" hidden>Other candidates</h3>
+    <ul id="others" class="list"></ul>
+    <form id="manual" class="row">
+      <input id="manual-reg" placeholder="Know the reg? e.g. G-EUPT" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false">
+      <button>Next</button>
+    </form>
+    <p class="small" id="credit"></p>
+  </section>
+
+  <section id="view-confirm" class="view" hidden>
+    <div class="reg" id="c-reg"></div>
+    <div id="c-new"></div>
+    <div id="c-info"></div>
+    <img id="c-img" alt="" hidden>
+    <p class="small" id="c-img-note"></p>
+    <label class="btn"><input type="file" accept="image/*" id="c-photo" hidden>Add photo</label>
+    <textarea id="c-notes" rows="2" placeholder="Notes (optional)"></textarea>
+    <div class="row">
+      <button id="c-back" class="ghost">Back</button>
+      <button id="c-save">Log it</button>
+    </div>
+  </section>
+
+  <section id="view-log" class="view" hidden>
+    <div class="stats" id="stats"></div>
+    <ul id="log" class="list"></ul>
+    <div class="row">
+      <button id="export" class="ghost">Export CSV</button>
+    </div>
+    <p class="small">Your log is stored on this phone only. Add the app to your Home Screen so Safari doesn't clear it, and export now and then.</p>
+  </section>
+</main>
+
+<div id="sheet" class="sheet" hidden>
+  <div class="sheet-box">
+    <p id="sheet-text"></p>
+    <div class="row"><button id="sheet-no" class="ghost">Cancel</button><button id="sheet-yes" class="danger">Delete</button></div>
+  </div>
+</div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
