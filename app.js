@@ -1,6 +1,7 @@
-import { cameraDirection, diff, mergeTraffic, normReg, rank, skyPositions, wrap } from './geo.js?v=8';
-import { cachedReg, fetchNearby, fetchOpenSky, fillReg, lastRaw, lolKey, lookup, relayUrl, setLolKey, setRelayUrl } from './feeds.js?v=8';
-import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen } from './store.js?v=8';
+import { boardNow, cameraDirection, diff, mergeTraffic, nearestAirport, normReg, rank, skyPositions, wrap } from './geo.js?v=9';
+import { AIRPORTS } from './airports.js?v=9';
+import { cachedReg, fetchBoard, fetchNearby, fetchOpenSky, fillReg, lastRaw, lolKey, lookup, relayUrl, setLolKey, setRelayUrl } from './feeds.js?v=9';
+import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen } from './store.js?v=9';
 {
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -233,9 +234,69 @@ $('recent').addEventListener('click', (e) => {
   const r = i != null && st.recentItems?.[i];
   if (r) choose(r.ac, null, 'recent');
 });
+// ---------- airport board (AeroDataBox via relay) ----------
+// For low planes the ADS-B feeds miss: what landed or took off at your airport in the last/next
+// 20 minutes, with the registration from the airline's assignment. Fetched only when you tap the
+// button (free plan is ~200 boards a month), then cached for 45 minutes.
+function myAirport() {
+  const code = (ls.get('airport') || '').toUpperCase();
+  if (/^[A-Z]{4}$/.test(code)) return AIRPORTS.find((a) => a.icao === code) ?? { icao: code, name: code };
+  return st.obs ? nearestAirport(AIRPORTS, st.obs.lat, st.obs.lon, 60) : null;
+}
+$('board-btn').addEventListener('click', async () => {
+  const ap = myAirport();
+  const msg = $('board-msg');
+  if (!ap) { msg.textContent = 'No airport within 60 km that I know. Set yours under My log.'; return; }
+  msg.textContent = `Fetching ${ap.name} board…`;
+  $('board-btn').disabled = true;
+  try {
+    const b = await fetchBoard(ap.icao);
+    st.board = { ...b, name: ap.name };
+    const left = Object.entries(b.units ?? {}).find(([k]) => /units-remaining|requests-remaining/.test(k));
+    st.boardNote = `${ap.name}: board from ${new Date(b.fetchedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${b.cached ? ' (saved copy, no credits used)' : ''}${left ? ` · ${left[1]} ${left[0].includes('units') ? 'units' : 'calls'} left this month` : ''}`;
+    lastBoardKey = '';
+    renderBoard();
+  } catch (e) { msg.textContent = `Board not available: ${e.message}`; }
+  finally { $('board-btn').disabled = false; }
+});
+let lastBoardKey = '';
+function boardMatch(f) {
+  return st.traffic.find((a) => (f.hex && a.hex === f.hex) || (f.reg && a.reg === f.reg) || (f.call && a.call && a.call.replace(/\s/g, '') === f.call.replace(/\s/g, '')));
+}
+function renderBoard() {
+  if (!st.board) return;
+  const now = Date.now();
+  const items = boardNow(st.board.list, now, 20).slice(0, 12);
+  st.boardItems = items;
+  const key = items.map((f) => f.number + Math.round((f.time - now) / 60000) + !!boardMatch(f)).join();
+  if (key === lastBoardKey) return;
+  lastBoardKey = key;
+  $('board-msg').textContent = `${st.boardNote} · ${items.length ? 'movements within 20 min of now:' : 'nothing within 20 min of now.'}`;
+  $('board-btn').textContent = 'Refresh airport board';
+  $('board').innerHTML = items.map((f, i) => {
+    const mins = Math.round((f.time - now) / 60000);
+    const when = f.dir === 'arr' ? (mins <= 0 ? `landed ${-mins} min ago` : `lands in ${mins} min`) : (mins <= 0 ? `took off ${-mins} min ago` : `departs in ${mins} min`);
+    const sub = [f.dir === 'arr' ? `from ${f.other ?? '?'}` : `to ${f.other ?? '?'}`, f.number, f.model, f.airline, f.runway && `rwy ${f.runway}`,
+      f.timeKind !== 'runway' ? `${f.timeKind} time` : null].filter(Boolean).join(' · ');
+    const tag = boardMatch(f) ? ' <span class="tag">on radar</span>' : '';
+    return `<li><button data-i="${i}"><span class="txt"><span class="r">${esc(f.reg ?? f.number ?? '?')}${tag}</span>` +
+      `<span class="sub">${esc(when)} · ${esc(sub)}</span></span></button></li>`;
+  }).join('');
+}
+$('board').addEventListener('click', (e) => {
+  const i = e.target.closest('button')?.dataset.i;
+  const f = i != null && st.boardItems?.[i];
+  if (!f) return;
+  const live = boardMatch(f);
+  const ac = live ? { ...live, reg: live.reg ?? f.reg } :
+    { hex: f.hex ?? '', reg: f.reg, type: null, desc: f.model, call: f.call, op: f.airline, altFt: null, ground: false };
+  choose(ac, null, 'board');
+});
+
 let lastListKey = '';
 function renderCandidates() {
   renderRecent();
+  renderBoard();
   const [best, ...rest] = st.ranked;
   const b = $('best');
   b.disabled = !best;
@@ -374,10 +435,12 @@ $('export').addEventListener('click', async () => {
 // ---------- relay setting ----------
 $('relay-url').value = relayUrl();
 $('lol-key').value = lolKey();
+$('airport').value = ls.get('airport') ?? '';
 $('relay-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   setRelayUrl($('relay-url').value);
   setLolKey($('lol-key').value);
+  ls.set('airport', $('airport').value.trim().toUpperCase());
   $('relay-url').value = relayUrl();
   const msg = $('relay-msg');
   if (!relayUrl() && !lolKey()) { msg.textContent = 'Nothing set.'; return; }

@@ -35,3 +35,7 @@ Run the tests with `npm test` (Node 20+). No build step.
 5. adsb.fi and airplanes.live block Cloudflare (HTTP 403), and adsb.lol rate-limits it without a key. Get a free Anonymous key at https://www.adsb.lol/mmb (no signup, lasts a month), paste it in the adsb.lol key box and tap Save.
 
 When changing any .js or .css file, bump the `?v=` number everywhere (index.html, app.js, feeds.js) so phones fetch the new version instead of a cached one.
+
+## Airport board (optional, for low planes)
+
+"Check airport arrivals and departures" lists what landed or took off at your nearest airport within 20 minutes of now, with registrations, from [AeroDataBox](https://aerodatabox.com) via RapidAPI (free BASIC plan: 400 units a month, 2 per board). The relay caches each board for 45 minutes. To switch it on, add your RapidAPI key to the Cloudflare Worker as a secret called `RAPIDAPI_KEY` (Worker, then Settings, then Variables and Secrets, then Add, then type Secret). The key never goes in the app or this repo.

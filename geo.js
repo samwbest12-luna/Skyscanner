@@ -147,3 +147,44 @@ export function mergeTraffic(inputs, now = Date.now()) {
   }
   return [...by.values()];
 }
+
+/** Nearest airport from a list, within maxKm. */
+export function nearestAirport(list, lat, lon, maxKm = 60) {
+  let best = null;
+  for (const a of list) { const d = dist(lat, lon, a.lat, a.lon) / 1000; if (d <= maxKm && (!best || d < best.km)) best = { ...a, km: d }; }
+  return best;
+}
+
+/** AeroDataBox times look like "2026-12-18 18:05Z" or "2026-12-18 18:05+00:00". */
+export function parseAdbTime(t) {
+  const v = typeof t === 'string' ? t : t?.utc;
+  if (!v) return null;
+  const ms = Date.parse(String(v).replace(' ', 'T'));
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/** AeroDataBox FIDS response -> flat list of movements at the airport. */
+export function parseBoard(json) {
+  const out = [];
+  for (const dir of ['arrivals', 'departures']) {
+    for (const f of Array.isArray(json?.[dir]) ? json[dir] : []) {
+      const m = f.movement ?? f.arrival ?? f.departure ?? {};
+      const times = { runway: parseAdbTime(m.runwayTime), revised: parseAdbTime(m.revisedTime), scheduled: parseAdbTime(m.scheduledTime) };
+      out.push({
+        dir: dir === 'arrivals' ? 'arr' : 'dep',
+        number: f.number ?? null, call: f.callSign ?? null, status: f.status ?? null,
+        reg: f.aircraft?.reg ?? null, hex: f.aircraft?.modeS ? String(f.aircraft.modeS).toLowerCase() : null,
+        model: f.aircraft?.model ?? null, airline: f.airline?.name ?? null,
+        other: m.airport?.name ?? m.airport?.iata ?? null, runway: m.runway ?? null,
+        time: times.runway ?? times.revised ?? times.scheduled, timeKind: times.runway ? 'runway' : times.revised ? 'expected' : 'scheduled',
+      });
+    }
+  }
+  return out;
+}
+
+/** Movements within ±windowMin of `now`, closest in time first. */
+export function boardNow(board, now, windowMin = 20) {
+  return board.filter((f) => f.time != null && Math.abs(f.time - now) <= windowMin * 60000)
+    .sort((a, b) => Math.abs(a.time - now) - Math.abs(b.time - now));
+}

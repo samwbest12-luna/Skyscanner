@@ -1,4 +1,4 @@
-import { parseFeed, parseOpenSky } from './geo.js?v=8';
+import { parseBoard, parseFeed, parseOpenSky } from './geo.js?v=9';
 
 // The ADS-B feeds don't allow browser (CORS) requests, so the app talks to a small
 // Cloudflare Worker relay (relay/worker.js) that fetches adsb.fi, then airplanes.live,
@@ -104,4 +104,23 @@ export async function lookup(regOrHex) {
       photo: a.url_photo_thumbnail ?? a.url_photo,
     } : null;
   } catch { return null; }
+}
+
+/** Airport arrivals/departures board via the relay (AeroDataBox). Cached on the phone for 45 min too. */
+export async function fetchBoard(icao, fresh = false) {
+  const base = relayUrl();
+  if (!base) throw new Error('Set up the relay first (My log)');
+  const ck = `board:${icao}`;
+  if (!fresh) {
+    try {
+      const c = JSON.parse(localStorage.getItem(ck) ?? 'null');
+      if (c && Date.now() - c.fetchedAt < 45 * 60000) return { ...c, list: parseBoard(c), cached: true };
+    } catch {}
+  }
+  const r = await get(`${base}/board?icao=${icao}${fresh ? '&fresh=1' : ''}`);
+  const body = await r.json().catch(() => ({}));
+  if (r.status === 404 || (!r.ok && !body.error)) throw new Error('Your relay is out of date: update the script to get airport boards');
+  if (!r.ok) throw new Error(body.error);
+  try { localStorage.setItem(ck, JSON.stringify(body)); } catch {}
+  return { ...body, list: parseBoard(body), cached: r.headers.get('X-Board-Cache') === 'hit' };
 }

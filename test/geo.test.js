@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bearing, cameraDirection, dist, elev, mergeTraffic, normReg, parseFeed, parseOpenSky, rank, skyAngle, skyPositions } from '../geo.js';
+import { boardNow, nearestAirport, parseBoard, bearing, cameraDirection, dist, elev, mergeTraffic, normReg, parseFeed, parseOpenSky, rank, skyAngle, skyPositions } from '../geo.js';
 const near = (a, b, t) => assert.ok(Math.abs(a - b) <= t, `${a} vs ${b}`);
 const angNear = (a, b, t) => near(((a - b + 540) % 360) - 180, 0, t);
 
@@ -70,4 +70,24 @@ test('ghost tracks extrapolate further, including descent', () => {
   near(p.d / 1000, Math.abs(6.94 - 150 * 0.514444 * 120 / 1000), 0.1); // flew past overhead
   const [q] = skyPositions({ lat: 51.5, lon: 0, altM: 0 }, [{ ...g, ghost: false }]);
   near(q.altFt, 3000, 0.01); // non-ghost older than 60 s is not extrapolated
+});
+
+test('nearest airport', async () => {
+  const { AIRPORTS } = await import('../airports.js');
+  assert.equal(nearestAirport(AIRPORTS, 51.48, -0.40).icao, 'EGLL');
+  assert.equal(nearestAirport(AIRPORTS, 53.36, -2.30).icao, 'EGCC');
+  assert.equal(nearestAirport(AIRPORTS, 30, -40), null);
+});
+test('airport board parsing and time window', () => {
+  const b = parseBoard({
+    arrivals: [{ movement: { airport: { name: 'Dublin', iata: 'DUB' }, scheduledTime: { utc: '2026-12-18 18:05Z' }, revisedTime: { utc: '2026-12-18 18:12Z' }, runway: '27L' },
+      number: 'FR 87', callSign: 'RYR87LQ', status: 'Arrived', aircraft: { reg: 'EI-DWX', modeS: '4CA9F1', model: 'Boeing 737-800' }, airline: { name: 'Ryanair' } }],
+    departures: [{ movement: { airport: { name: 'Malaga' }, scheduledTime: { utc: '2026-12-18 20:00Z' } }, number: 'BA 123', aircraft: { model: 'A320' } }],
+  });
+  assert.equal(b.length, 2);
+  assert.equal(b[0].reg, 'EI-DWX'); assert.equal(b[0].hex, '4ca9f1'); assert.equal(b[0].timeKind, 'expected');
+  assert.equal(b[0].time, Date.parse('2026-12-18T18:12Z'));
+  const now = Date.parse('2026-12-18T18:20Z');
+  const n = boardNow(b, now, 20);
+  assert.equal(n.length, 1); assert.equal(n[0].call, 'RYR87LQ');
 });

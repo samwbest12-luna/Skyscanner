@@ -15,7 +15,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
 <header>
@@ -50,6 +50,13 @@
     <label class="toggle"><input type="checkbox" id="use-tilt" checked> Use phone tilt</label>
     <h3 id="others-h" hidden>Other candidates</h3>
     <ul id="others" class="list"></ul>
+    <section id="board-box" class="board">
+      <div class="row">
+        <button id="board-btn" class="ghost">Check airport arrivals and departures</button>
+      </div>
+      <p class="small" id="board-msg"></p>
+      <ul id="board" class="list"></ul>
+    </section>
     <h3 id="recent-h" hidden>Recently near you</h3>
     <ul id="recent" class="list"></ul>
     <form id="manual" class="row">
@@ -86,6 +93,8 @@
       <p class="small">adsb.lol key: free, no signup. Get an Anonymous key at <a href="https://www.adsb.lol/mmb">adsb.lol/mmb</a> and paste it here. It lasts a month.</p>
       <input id="lol-key" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="adsb.lol API key">
       <button>Save and test</button>
+      <p class="small">Your airport (ICAO code, optional). Leave blank to use the nearest one automatically.</p>
+      <input id="airport" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="e.g. EGLL" maxlength="4">
       <p class="small" id="relay-msg"></p>
     </form>
     <p class="small">Your log is stored on this phone only. Add the app to your Home Screen so Safari doesn't clear it, and export now and then.</p>
@@ -99,6 +108,6 @@
   </div>
 </div>
 
-<script type="module" src="app.js?v=8"></script>
+<script type="module" src="app.js?v=9"></script>
 </body>
 </html>

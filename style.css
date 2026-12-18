@@ -56,3 +56,5 @@ a{color:var(--sky)}
 code{font-size:13px;color:var(--ink)}
 #radar .ac.ghost{fill:none;stroke:var(--sky);stroke-width:1.2;stroke-dasharray:2 1.5}
 #radar .ac.ghost.top{stroke:var(--accent)}
+.board{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.list .tag{font-size:12px;font-weight:600;color:var(--accent)}

@@ -2,7 +2,7 @@
 // Browsers can't call the ADS-B feeds directly (no CORS), so the app asks this instead.
 // Only answers the app's own site, and only two fixed kinds of request, so it isn't an open proxy.
 const ALLOWED_ORIGIN = 'https://samwbest12-luna.github.io';
-const VERSION = '3';
+const VERSION = '4';
 
 // All feeds are asked at once and the results merged, so a plane any one of them hears shows up.
 // adsb.lol needs the free key (sent by the app as ?key=). adsb.fi and airplanes.live currently
@@ -33,7 +33,7 @@ async function getFeed(name, url, key) {
 }
 
 export default {
-  async fetch(req) {
+  async fetch(req, env, ctx) {
     const cors = {
       'Access-Control-Allow-Origin': ALLOWED_ORIGIN,
       'Access-Control-Allow-Methods': 'GET',
@@ -78,6 +78,34 @@ export default {
       return json({ feed: working.join(' + '), feeds, ac: [...byHex.values()] }, 200, { 'Cache-Control': 'no-store' });
     }
 
+    // /board?icao=EGLL  -> AeroDataBox arrivals + departures, 2 h back to 10 h ahead, in ONE call.
+    // Needs the RapidAPI key as a Worker secret called RAPIDAPI_KEY (never in the app or repo).
+    // Free BASIC plan = 400 units/month and each call costs 2, so results are cached for 45 min.
+    if (url.pathname === '/board') {
+      const icao = (url.searchParams.get('icao') || '').toUpperCase();
+      if (!/^[A-Z]{4}$/.test(icao)) return json({ error: 'bad airport code' }, 400);
+      if (!env?.RAPIDAPI_KEY) return json({ error: 'RAPIDAPI_KEY secret not set on the relay' }, 501);
+      const cacheKey = new Request(`https://board-cache.local/${icao}`);
+      const cache = caches.default;
+      const hit = await cache.match(cacheKey);
+      if (hit && url.searchParams.get('fresh') !== '1') {
+        return new Response(hit.body, { headers: { ...cors, 'Content-Type': 'application/json', 'X-Board-Cache': 'hit' } });
+      }
+      const q = 'offsetMinutes=-120&durationMinutes=720&direction=Both&withLeg=false&withCancelled=false&withCodeshared=false&withCargo=true&withPrivate=true&withLocation=false';
+      const r = await fetch(`https://aerodatabox.p.rapidapi.com/flights/airports/icao/${icao}?${q}`, {
+        headers: { 'X-RapidAPI-Key': env.RAPIDAPI_KEY, 'X-RapidAPI-Host': 'aerodatabox.p.rapidapi.com' },
+      });
+      const text = await r.text();
+      if (!r.ok) return json({ error: `AeroDataBox HTTP ${r.status}: ${text.slice(0, 200)}` }, 502);
+      let data;
+      try { data = JSON.parse(text); } catch { return json({ error: 'AeroDataBox sent something that is not JSON' }, 502); }
+      const units = {};
+      for (const [k, v] of r.headers) if (k.startsWith('x-ratelimit')) units[k] = v;
+      const body = JSON.stringify({ icao, fetchedAt: Date.now(), units, arrivals: data.arrivals ?? [], departures: data.departures ?? [] });
+      ctx?.waitUntil?.(cache.put(cacheKey, new Response(body, { headers: { 'Cache-Control': 'max-age=2700' } })));
+      return new Response(body, { headers: { ...cors, 'Content-Type': 'application/json', 'X-Board-Cache': 'miss' } });
+    }
+
     // /aircraft/G-EUPT  or  /aircraft/406B8E
     const m = url.pathname.match(/^\/aircraft\/([A-Za-z0-9-]{2,10})$/);
     if (m) {
@@ -85,6 +113,6 @@ export default {
       return new Response(r.body, { status: r.status, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'max-age=86400' } });
     }
 
-    return json({ ok: true, version: VERSION, usage: '/near?lat=..&lon=..&nm=25&key=.. or /aircraft/REG' });
+    return json({ ok: true, version: VERSION, usage: '/near?lat=..&lon=..&nm=25&key=.. · /aircraft/REG · /board?icao=EGLL', boardKeySet: !!env?.RAPIDAPI_KEY });
   },
 };
