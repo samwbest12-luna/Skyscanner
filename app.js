@@ -1,6 +1,6 @@
-import { cameraDirection, diff, normReg, rank, skyPositions, wrap } from './geo.js?v=4';
-import { fetchNearby, lolKey, lookup, relayUrl, setLolKey, setRelayUrl } from './feeds.js?v=4';
-import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen } from './store.js?v=4';
+import { cameraDirection, diff, normReg, rank, skyPositions, wrap } from './geo.js?v=5';
+import { fetchNearby, lolKey, lookup, relayUrl, setLolKey, setRelayUrl } from './feeds.js?v=5';
+import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen } from './store.js?v=5';
 {
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -293,12 +293,12 @@ $('relay-form').addEventListener('submit', async (e) => {
   $('relay-url').value = relayUrl();
   const msg = $('relay-msg');
   if (!relayUrl() && !lolKey()) { msg.textContent = 'Nothing set.'; return; }
-  msg.textContent = 'Testing…';
+  msg.textContent = `Testing at ${new Date().toLocaleTimeString()}…`;
   try {
     const { list, feed } = await fetchNearby(st.obs?.lat ?? 51.47, st.obs?.lon ?? -0.45, 25);
-    msg.textContent = `Working: ${list.length} aircraft from ${feed.name}${st.obs ? ' near you' : ' near Heathrow (test)'}.`;
+    msg.textContent = `✅ Working (${new Date().toLocaleTimeString()}): ${list.length} aircraft from ${feed.name}${st.obs ? ' near you' : ' near Heathrow (test)'}.`;
     if (st.obs) poll();
-  } catch (err) { msg.textContent = `Not working: ${err.message}`; }
+  } catch (err) { msg.textContent = `❌ Not working (${new Date().toLocaleTimeString()}): ${err.message}`; }
 });
 
 // ---------- boot ----------

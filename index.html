@@ -15,7 +15,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <header>
@@ -80,14 +80,10 @@
     <form id="relay-form" class="settings">
       <h3>Flight data relay</h3>
       <p class="small">The address of your Cloudflare relay, like <code>skyscanner-relay.yourname.workers.dev</code>.</p>
-      <div class="row">
-        <input id="relay-url" inputmode="url" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="your-relay.workers.dev">
-        <button>Save</button>
-      </div>
+      <input id="relay-url" inputmode="url" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="your-relay.workers.dev">
       <p class="small">adsb.lol key: free, no signup. Get an Anonymous key at <a href="https://www.adsb.lol/mmb">adsb.lol/mmb</a> and paste it here. It lasts a month.</p>
-      <div class="row">
-        <input id="lol-key" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="adsb.lol API key">
-      </div>
+      <input id="lol-key" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="adsb.lol API key">
+      <button>Save and test</button>
       <p class="small" id="relay-msg"></p>
     </form>
     <p class="small">Your log is stored on this phone only. Add the app to your Home Screen so Safari doesn't clear it, and export now and then.</p>
@@ -101,6 +97,6 @@
   </div>
 </div>
 
-<script type="module" src="app.js?v=4"></script>
+<script type="module" src="app.js?v=5"></script>
 </body>
 </html>

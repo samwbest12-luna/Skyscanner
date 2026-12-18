@@ -16,6 +16,8 @@ export default {
     const cors = {
       'Access-Control-Allow-Origin': ALLOWED_ORIGIN,
       'Access-Control-Allow-Methods': 'GET',
+      'Access-Control-Expose-Headers': 'X-Relay-Version',
+      'X-Relay-Version': '2',
       'Vary': 'Origin',
     };
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors });

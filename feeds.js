@@ -1,4 +1,4 @@
-import { parseFeed } from './geo.js?v=4';
+import { parseFeed } from './geo.js?v=5';
 
 // The ADS-B feeds don't allow browser (CORS) requests, so the app talks to a small
 // Cloudflare Worker relay (relay/worker.js) that fetches adsb.fi, then airplanes.live,
@@ -48,7 +48,8 @@ export async function fetchNearby(lat, lon, nm = 25) {
   try { r = await get(`${base}/near?lat=${la}&lon=${lo}&nm=${nm}${key ? `&key=${encodeURIComponent(key)}` : ''}`); }
   catch (e) { throw new Error(e.name === 'AbortError' ? 'relay timed out' : 'relay unreachable (check the URL)'); }
   const body = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(body.error || `relay HTTP ${r.status}`);
+  const old = key && r.headers.get('X-Relay-Version') == null;
+  if (!r.ok) throw new Error((old ? 'Your Cloudflare relay is running the OLD script, so it ignores the key. Update it. ' : '') + (body.error || `relay HTTP ${r.status}`));
   const name = body.feed ?? 'ADS-B';
   return { list: parseFeed(body), feed: { name, site: FEED_SITES[name] ?? 'https://adsb.fi' } };
 }
