@@ -1,0 +1,8 @@
+# Cloudflare Workers Builds deploys this automatically on every push to main.
+# Dashboard: skyscanner-relay -> Settings -> Build -> connect samwbest12-luna/Skyscanner, root directory "relay".
+name = "skyscanner-relay"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+# Keep anything set in the dashboard (the RAPIDAPI_KEY secret is never touched by deploys anyway).
+keep_vars = true
