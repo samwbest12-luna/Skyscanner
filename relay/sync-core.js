@@ -1,5 +1,6 @@
 // Logic behind api/sync.js, kept free of Vercel and the Neon driver so it can be unit tested.
 // deps: { sql: tagged-template Postgres query fn (Neon serverless), authUrl: Neon Auth base URL, fetch }
+import { computeGame } from '../game.js';
 const APP_ORIGIN = 'https://sky-delta-gold.vercel.app';
 const VERCEL = /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.vercel\.app$/i; // preview deploys too
 const SESSION_COOKIE = '__Secure-neon-auth.session_token';
@@ -27,6 +28,13 @@ export function sessionTokenFrom(headers) {
   return null;
 }
 
+const CALLSIGN = /^[A-Za-z0-9][A-Za-z0-9 ._-]{1,18}[A-Za-z0-9.]$/;
+/** "Cadet 3F2A": a stable stand-in until someone picks a callsign. */
+export function defaultCallsign(userId) {
+  let h = 2166136261;
+  for (const ch of String(userId)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  return `Cadet ${((h >>> 0) % 0xffff).toString(16).toUpperCase().padStart(4, '0')}`;
+}
 const publicUser = (u) => u && { id: u.id, email: u.email, name: u.name || null };
 
 export function core({ sql, authUrl, fetch }) {
@@ -50,6 +58,12 @@ export function core({ sql, authUrl, fetch }) {
         uid uuid not null,
         jpeg bytea not null,
         primary key (user_id, uid))`;
+      // League: everyone who has signed in gets a row; callsign is what the league table shows (never the email).
+      await sql`create table if not exists profiles (
+        user_id text primary key,
+        callsign text,
+        created_at timestamptz not null default now())`;
+      await sql`create unique index if not exists profiles_callsign on profiles (lower(callsign))`;
     })().catch((e) => { schemaReady = null; throw e; }));
   }
 
@@ -75,6 +89,34 @@ export function core({ sql, authUrl, fetch }) {
     if (user) sessions.set(token, { user, until: Date.now() + 60_000 });
     else sessions.delete(token);
     return user;
+  }
+
+  const joined = async (userId) => { await ensureSchema(); await sql`insert into profiles (user_id) values (${userId}) on conflict do nothing`; };
+  let league = null; // { at, rows } cached for a minute while the function stays warm
+
+  async function leagueRows() {
+    if (league && Date.now() - league.at < 60_000) return league.rows;
+    const [people, rows] = await Promise.all([
+      sql`select user_id, callsign from profiles`,
+      sql`select user_id, uid, data, has_photo from catches where not deleted`,
+    ]);
+    const by = new Map(people.map((p) => [p.user_id, { callsign: p.callsign, catches: [] }]));
+    for (const r of rows) {
+      if (!by.has(r.user_id)) by.set(r.user_id, { callsign: null, catches: [] });
+      const d = typeof r.data === 'string' ? JSON.parse(r.data) : r.data;
+      by.get(r.user_id).catches.push({ ...d, uid: r.uid, hasPhoto: r.has_photo });
+    }
+    const out = [];
+    for (const [userId, p] of by) {
+      const g = computeGame(p.catches);
+      out.push({
+        userId, callsign: p.callsign || defaultCallsign(userId), xp: g.xp, weekXp: g.weekXp,
+        rank: { i: g.rank.i, name: g.rank.name, short: g.rank.short }, catches: g.catches, airframes: g.stats.airframes,
+        types: g.stats.types, countries: g.stats.countries, medals: g.medals, streak: g.streak.current,
+      });
+    }
+    league = { at: Date.now(), rows: out };
+    return out;
   }
 
   return async function handle(req) {
@@ -119,6 +161,7 @@ export function core({ sql, authUrl, fetch }) {
         if (!token) return json({ error: 'Account made, but no session came back. Is email verification switched on in Neon Auth? Turn it off.' }, 502);
         const user = publicUser(out.user);
         sessions.set(token, { user, until: Date.now() + 60_000 });
+        await joined(user.id).catch(() => {});
         // Kept in an HttpOnly cookie on this site, so page scripts never see it.
         return json({ user }, 200, { 'Set-Cookie': sessionCookie(token, 60 * 60 * 24 * 30) });
       }
@@ -135,6 +178,30 @@ export function core({ sql, authUrl, fetch }) {
       if (route === 'me') return json({ user });
 
       await ensureSchema();
+
+      // ----- league -----
+      if (route === 'profile' && req.method === 'GET') {
+        await joined(user.id);
+        const [p] = await sql`select callsign from profiles where user_id = ${user.id}`;
+        return json({ callsign: p?.callsign ?? null, suggested: defaultCallsign(user.id) });
+      }
+      if (route === 'profile' && req.method === 'POST') {
+        const b = await req.json().catch(() => ({}));
+        const cs = String(b.callsign ?? '').trim().replace(/\s+/g, ' ');
+        if (!CALLSIGN.test(cs)) return json({ error: 'Callsign: 3 to 20 letters, numbers, spaces, dots, dashes or underscores.' }, 400);
+        await joined(user.id);
+        const [taken] = await sql`select user_id from profiles where lower(callsign) = lower(${cs}) and user_id <> ${user.id}`;
+        if (taken) return json({ error: `"${cs}" is taken. Try another.` }, 409);
+        await sql`update profiles set callsign = ${cs} where user_id = ${user.id}`;
+        league = null;
+        return json({ callsign: cs });
+      }
+      if (route === 'league') {
+        await joined(user.id);
+        if (url.searchParams.get('fresh')) league = null;
+        const rows = (await leagueRows()).map(({ userId, ...r }) => ({ ...r, you: userId === user.id }));
+        return json({ rows, at: new Date(league?.at ?? Date.now()).toISOString() });
+      }
 
       // ----- catches -----
       if (route === 'catches' && req.method === 'GET') {
@@ -162,6 +229,7 @@ export function core({ sql, authUrl, fetch }) {
           if (it.deleted) await sql`delete from catch_photos where user_id = ${user.id} and uid = ${it.uid}`;
           saved.push(it.uid);
         }
+        if (saved.length) league = null;
         return json({ saved });
       }
       if (route === 'photo') {

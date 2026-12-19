@@ -56,6 +56,12 @@ const MODEL = [
 
 const BY_CODE = new Map(T.flatMap((t) => t[0].map((c) => [c, t])));
 
+/** ICAO type code for a model description like "Boeing 737-800" (null if not recognised). */
+export function codeFor(model) {
+  const m = model && MODEL.find(([re]) => re.test(model));
+  return m ? m[1] : null;
+}
+
 /** Facts for an ICAO type code and/or a model description. null if not in the table. */
 export function typeFacts(code, model) {
   let t = code && BY_CODE.get(String(code).toUpperCase());

@@ -103,3 +103,9 @@ After the Photo tab has its candidates, it sends the photo to the relay's `/visi
 ## Data credits
 
 Flight data from adsb.lol, adsb.fi, AvioADSB (CC BY-NC 4.0) and Flightradar24 (unofficial feed, personal use). Aircraft details from adsbdb.com. Airport boards from AeroDataBox. Photo history from adsb.fi. Reference photos from planespotters.net (each one credited and linked). Photo check by Google Gemini. airports.json is built from OurAirports (public domain): large/medium airports with scheduled service.
+
+## The game (catch, rank up, league)
+
+- **Catch screen** (default): live back camera with AR markers placed from each aircraft's bearing and elevation. Hold one in the crosshair to lock on, hit the button, and the lock-in screen combines live radar (how far off your aim), the airport board (when radar has nothing close) and the Gemini photo check (livery, type, legible reg, special livery) into one confidence score. Claim it and you get a reward card.
+- **Scoring** lives in `game.js` (pure, no DOM). The phone and the league server (`relay/sync-core.js`) run the same code over the log, so points are always recomputable from catches. 17 RAF ranks (Cadet to Marshal of the RAF), 42 missions with tiers, 3 daily sorties (same for everyone, UTC day), streak multiplier up to ×1.5, rarity from aircraft kind.
+- **League**: `GET /league` (signed in) scores every player's synced log; `GET/POST /account/profile` sets a unique callsign. Emails are never shown. Table `profiles` is created automatically.
