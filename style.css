@@ -227,7 +227,7 @@ button.claim{background:var(--accent);font:800 22px 'Barlow Condensed',sans-seri
 .medal.on.t0{background:#cd7f32;border-color:#e6a56a}.medal.on.t1{background:#c0c0c0;border-color:#eee}.medal.on.t2{background:#e9b949;border-color:#ffe08a}
 .medal.on.t3{background:#9fe6e6;border-color:#e0ffff}.medal.on.t4{background:#b9f2ff;border-color:#fff}.medal.on.t5{background:#ff6b6b;border-color:#ffc0c0}
 .bars{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
-.bars li{display:grid;grid-template-columns:130px 1fr 32px;gap:8px;align-items:center;font-size:14px}
+.bars li{display:grid;grid-template-columns:minmax(64px,max-content) 1fr 28px;gap:8px;align-items:center;font-size:14px}
 .bars b{text-align:right}
 
 /* ---- league ---- */
@@ -284,3 +284,11 @@ header.hud{display:flex;align-items:center;gap:8px}
 .gate-why{color:var(--accent);text-align:center}
 button.claim:disabled{background:#3a3f4a;color:#9aa3b5;opacity:1}
 .noxp{color:var(--accent);font-weight:600}
+button.linkish{background:none;color:var(--sky);min-height:36px;padding:4px 0;font-weight:600;align-self:flex-start}
+
+/* iPhone squash fixes */
+#h-stats{display:flex;flex-direction:column;gap:12px}
+.hud-txt{min-width:0}
+.hud-rank{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row>input{flex:2 1 150px;min-width:0}
+.row>input+button{flex:0 0 auto;min-width:96px}

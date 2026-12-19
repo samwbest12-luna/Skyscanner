@@ -1,14 +1,14 @@
-import { boardRank, cameraDirection, diff, dist, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=26';
-import { readExif } from './exif.js?v=26';
-import { localScores, noneMatch, photoImages, regHit, rerank, strengthOf } from './vision.js?v=26';
-import { loadAirports } from './airports.js?v=26';
-import { geekLines } from './facts.js?v=26';
-import { cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchAvio, fetchNearby, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=26';
-import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=26';
-import { account, fetchLeague, getProfile, setCallsign, signIn, signOut, sync, syncState } from './sync.js?v=26';
-import { computeGame, gains } from './game.js?v=26';
-import { cameraOn, currentZoom, grabFrame, openCamera, project, setZoom, stopCamera } from './camera.js?v=26';
-import { careerHtml, hangarHtml, hudHtml, leagueHtml, missionsHtml, rewardHtml, sortiesHtml } from './ui.js?v=26';
+import { boardRank, cameraDirection, diff, dist, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=27';
+import { readExif } from './exif.js?v=27';
+import { localScores, noneMatch, photoImages, regHit, rerank, strengthOf } from './vision.js?v=27';
+import { loadAirports } from './airports.js?v=27';
+import { geekLines } from './facts.js?v=27';
+import { cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchAvio, fetchNearby, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=27';
+import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=27';
+import { account, fetchLeague, forgotPassword, getProfile, resetEmail, resetPassword, setCallsign, signIn, signOut, sync, syncState } from './sync.js?v=27';
+import { computeGame, gains } from './game.js?v=27';
+import { cameraOn, currentZoom, grabFrame, holdCamera, openCamera, project, setZoom, stopCamera } from './camera.js?v=27';
+import { careerHtml, hangarHtml, hudHtml, leagueHtml, missionsHtml, rewardHtml, sortiesHtml } from './ui.js?v=27';
 
 {
 const $ = (id) => document.getElementById(id);
@@ -789,7 +789,7 @@ async function renderLog() {
   let items = [];
   try { items = await allSightings(); } catch (e) { $('stats').textContent = `Couldn't open the log: ${e.message}`; return; }
   const uniq = new Set(items.map((i) => i.reg)).size;
-  $('stats').innerHTML = items.length ? `<span>${uniq}</span> airframes · ${items.length} sightings` : 'Nothing logged yet';
+  $('stats').innerHTML = items.length ? `<span>${uniq}</span> airframe${uniq === 1 ? '' : 's'} · ${items.length} sighting${items.length === 1 ? '' : 's'}` : 'Nothing logged yet';
   $('log').innerHTML = items.map((s) => {
     let img = '';
     if (s.photo) { const u = URL.createObjectURL(s.photo); urls.push(u); img = `<img src="${u}" alt="">`; }
@@ -814,6 +814,7 @@ addEventListener('log-refreshed', () => { if (!$('view-log').hidden) renderLog()
 // ---------- cloud log account ----------
 async function renderAccount() {
   const a = account();
+  if (!$('acct-reset').hidden) return;
   $('acct-out').hidden = !!a; $('acct-on').hidden = !a;
   if (!a) return;
   const waiting = await unsyncedCount().catch(() => 0);
@@ -834,6 +835,50 @@ async function doSignIn(create) {
 }
 $('acct-out').addEventListener('submit', (e) => { e.preventDefault(); doSignIn(false); });
 $('acct-new').addEventListener('click', () => doSignIn(true));
+// Forgotten password: Neon Auth emails a link back to /?reset=1&token=… (or &error=INVALID_TOKEN).
+$('acct-forgot').addEventListener('click', async () => {
+  const email = $('acct-email').value.trim();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { $('acct-msg').textContent = 'Type your email above first, then tap "Forgot password?".'; $('acct-email').focus(); return; }
+  $('acct-forgot').disabled = true;
+  $('acct-msg').textContent = 'Sending reset email…';
+  try { await forgotPassword(email); $('acct-msg').textContent = `📧 If ${email} has an account, a reset link is on its way. It works for 1 hour; check spam too.`; }
+  catch (e) { $('acct-msg').textContent = `❌ ${e.message}`; }
+  finally { $('acct-forgot').disabled = false; }
+});
+const resetQ = new URLSearchParams(location.search);
+let resetToken = resetQ.get('reset') ? resetQ.get('token') : null;
+function showReset(on) {
+  $('acct-reset').hidden = !on;
+  $('acct-out').hidden = on || !!account();
+  if (on) $('acct-on').hidden = true;
+}
+if (resetQ.get('reset')) {
+  window.history.replaceState(null, '', location.pathname + '#settings'); // don't leave the token sitting in the address bar
+  if (resetToken) {
+    $('rs-email').value = resetEmail() || account()?.email || '';
+    showReset(true);
+  } else {
+    $('acct-msg').textContent = '❌ That reset link has expired or was already used. Type your email and tap "Forgot password?" again.';
+  }
+}
+$('acct-reset').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const pass = $('rs-pass').value, email = $('rs-email').value.trim();
+  if (pass.length < 8) { $('acct-msg').textContent = 'Use at least 8 characters.'; return; }
+  $('rs-go').disabled = true;
+  $('acct-msg').textContent = 'Saving…';
+  try {
+    const out = await resetPassword(resetToken, pass, email);
+    resetToken = null; $('rs-pass').value = '';
+    showReset(false);
+    if (!out.signedIn) $('acct-email').value = email;
+    $('acct-msg').textContent = out.signedIn ? '✅ Password changed. You\'re signed in.' : '✅ Password changed. Sign in with the new one.';
+    renderAccount();
+    if (out.signedIn) renderLog();
+  } catch (err) { $('acct-msg').textContent = `❌ ${err.message}`; }
+  finally { $('rs-go').disabled = false; }
+});
+$('rs-cancel').addEventListener('click', () => { resetToken = null; showReset(false); renderAccount(); });
 $('acct-sync').addEventListener('click', () => sync());
 $('acct-off').addEventListener('click', async () => { await signOut(); renderAccount(); });
 renderAccount();
@@ -922,10 +967,16 @@ async function openCam() {
   }
 }
 let pauseTimer = null;
-function pauseCamera() { clearTimeout(pauseTimer); pauseTimer = setTimeout(() => { if (current !== 'catch') { stopCamera($('cam-video')); cam.ready = false; } }, 1500); }
+// Off the Catch tab the camera is only paused (a fresh open makes iOS ask again); it's handed back after 10 min.
+function pauseCamera() {
+  clearTimeout(pauseTimer);
+  holdCamera($('cam-video'), false);
+  pauseTimer = setTimeout(() => { if (current !== 'catch') { stopCamera($('cam-video')); cam.ready = false; } }, 10 * 60_000);
+}
 function resumeCamera() {
   clearTimeout(pauseTimer);
-  if (st.started && !cameraOn() && $('cam-native').hidden) openCam();
+  if (holdCamera($('cam-video'), true)) { cam.ready = true; $('cam-gate').hidden = true; }
+  else if (st.started && $('cam-native').hidden) openCam();
   if (!st.started) $('cam-gate').hidden = false;
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && current === 'catch' && st.started && !cameraOn()) openCam(); });
@@ -946,6 +997,8 @@ async function saveCallsign(v) {
   return null;
 }
 $('cam-go').addEventListener('click', async () => {
+  // Ask for motion + camera inside the tap itself, before any await: iOS only shows its prompts from a fresh tap.
+  if ($('gate-cs-form').hidden || csOk($('gate-cs').value)) { startSensors(); if (!cameraOn()) openCam(); }
   if (!$('gate-cs-form').hidden) {
     const err = await saveCallsign($('gate-cs').value);
     if (err) { $('gate-cs-msg').textContent = err; $('gate-cs').focus(); return; }

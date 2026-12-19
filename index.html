@@ -19,7 +19,7 @@ if (location.hostname.endsWith('github.io')) location.replace('https://sky-delta
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=26">
+<link rel="stylesheet" href="style.css?v=27">
 </head>
 <body>
 <header class="hud">
@@ -203,6 +203,14 @@ if (location.hostname.endsWith('github.io')) location.replace('https://sky-delta
         <input id="acct-email" type="email" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Email">
         <input id="acct-pass" type="password" autocomplete="current-password" placeholder="Password (8+ characters)">
         <div class="row"><button id="acct-in">Sign in</button><button id="acct-new" type="button" class="ghost">Create account</button></div>
+        <button id="acct-forgot" type="button" class="linkish">Forgot password?</button>
+      </form>
+      <form id="acct-reset" hidden>
+        <h3>Set a new password</h3>
+        <p class="small">From the link in your email. Pick something with at least 8 characters.</p>
+        <input id="rs-email" type="email" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Email (so we can sign you straight in)">
+        <input id="rs-pass" type="password" autocomplete="new-password" minlength="8" placeholder="New password">
+        <div class="row"><button id="rs-go">Save new password</button><button id="rs-cancel" type="button" class="ghost">Cancel</button></div>
       </form>
       <div id="acct-on" hidden>
         <p class="small" id="acct-who"></p>
@@ -243,6 +251,6 @@ if (location.hostname.endsWith('github.io')) location.replace('https://sky-delta
   </div>
 </div>
 
-<script type="module" src="app.js?v=26"></script>
+<script type="module" src="app.js?v=27"></script>
 </body>
 </html>

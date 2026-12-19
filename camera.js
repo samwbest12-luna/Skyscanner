@@ -3,7 +3,11 @@
 let stream = null, track = null;
 
 /** Open the back camera at the best resolution it gives. Returns { zoom: {min, max} | null }. */
-export async function openCamera(video) {
+let opening = null;
+export function openCamera(video) {
+  return (opening ??= open(video).finally(() => { opening = null; }));
+}
+async function open(video) {
   if (stream?.active) { if (video.srcObject !== stream) video.srcObject = stream; await video.play().catch(() => {}); return info(); }
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser has no camera access');
   const tries = [
@@ -32,6 +36,14 @@ export function stopCamera(video) {
   if (video) video.srcObject = null;
 }
 export const cameraOn = () => !!stream?.active;
+/** Park or wake the camera without giving it back: iOS asks for permission again every time a page re-opens
+ * the camera, so switching tabs only pauses it (the green dot stays on). */
+export function holdCamera(video, on) {
+  if (!stream?.active) return false;
+  stream.getVideoTracks().forEach((t) => { t.enabled = on; });
+  if (on) { if (video.srcObject !== stream) video.srcObject = stream; video.play().catch(() => {}); } else video.pause();
+  return true;
+}
 
 /** Hardware zoom where the browser supports it (Safari 17+ on most iPhones). Returns the zoom now in use. */
 export async function setZoom(z) {

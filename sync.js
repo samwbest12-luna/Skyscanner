@@ -38,6 +38,25 @@ export async function signIn(email, password, create = false) {
   notify();
   return sync();
 }
+/** Ask Neon Auth to email a reset link. Same answer whether or not the account exists. */
+export async function forgotPassword(email) {
+  await api('/account/forgot-password', { method: 'POST', body: { email }, authed: false });
+  ls.set('resetEmail', email);
+}
+/** Set a new password from the emailed link's token; signs straight in when we know the email. */
+export async function resetPassword(token, password, email) {
+  const r = await api('/account/reset-password', { method: 'POST', body: { token, password, email }, authed: false });
+  const out = await r.json();
+  ls.set('resetEmail', null);
+  if (out.signedIn) {
+    ls.set('account', JSON.stringify({ email: out.user?.email ?? email }));
+    ls.set('syncCursor', null);
+    notify();
+    sync().catch(() => {});
+  }
+  return out;
+}
+export const resetEmail = () => ls.get('resetEmail') || '';
 export async function signOut() {
   try { await api('/account/sign-out', { method: 'POST', body: {} }); } catch {}
   signedOut();

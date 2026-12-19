@@ -12,8 +12,8 @@ const cookieOf = (res) => (res.r.headers.get('Set-Cookie') || '').match(/__Host-
 const U1 = '11111111-1111-4111-8111-111111111111', U2 = '22222222-2222-4222-8222-222222222222';
 
 function fakeAuth() {
-  const users = new Map(), sessions = new Map();
-  const calls = [];
+  const users = new Map(), sessions = new Map(), resets = new Map();
+  const calls = [], sent = [];
   const fetch = async (url, opts) => {
     const path = url.replace('https://auth.test/', '');
     calls.push({ path, origin: opts.headers.Origin });
@@ -37,9 +37,22 @@ function fakeAuth() {
     }
     if (path === 'get-session') return res(200, sessions.has(cookie) ? { session: {}, user: sessions.get(cookie) } : null);
     if (path === 'sign-out') { sessions.delete(cookie); return res(200, { success: true }); }
+    if (path === 'request-password-reset') {
+      const u = users.get(body.email);
+      if (u) resets.set(`rt${resets.size + 1}`, u);
+      sent.push(body);
+      return res(200, { status: true });
+    }
+    if (path === 'reset-password') {
+      const u = resets.get(body.token);
+      if (!u) return res(400, { code: 'INVALID_TOKEN', message: 'Invalid token' });
+      resets.delete(body.token);
+      u.password = body.newPassword;
+      return res(200, { status: true });
+    }
     return res(404, {});
   };
-  return { fetch, calls };
+  return { fetch, calls, sent };
 }
 
 test('sessionTokenFrom picks the session cookie out of several', () => {
@@ -60,7 +73,7 @@ test('sign up, push, pull, photos, deletes, users kept apart', { skip: !PGlite &
   const handle = core({ sql, authUrl: 'https://auth.test', fetch: auth.fetch });
   const call = async (method, path, { token, cookie, body, raw } = {}) => {
     const [p, q] = path.split('?');
-    const route = { '/account/sign-up': 'sign-up', '/account/sign-in': 'sign-in', '/account/me': 'me', '/account/sign-out': 'sign-out', '/catches': 'catches', '/catches/photo': 'photo', '/league': 'league', '/account/profile': 'profile' }[p];
+    const route = { '/account/sign-up': 'sign-up', '/account/sign-in': 'sign-in', '/account/me': 'me', '/account/sign-out': 'sign-out', '/catches': 'catches', '/catches/photo': 'photo', '/league': 'league', '/account/profile': 'profile', '/account/forgot-password': 'forgot-password', '/account/reset-password': 'reset-password' }[p];
     const url = `https://sky.vercel.app/api/sync?route=${route}${q ? `&${q}` : ''}`;
     const headers = { Origin: APP };
     if (token) headers.Authorization = `Bearer ${token}`;
@@ -148,4 +161,31 @@ test('sign up, push, pull, photos, deletes, users kept apart', { skip: !PGlite &
   assert.match(pre.headers.get('Access-Control-Allow-Headers'), /Authorization/);
   const evil = await handle(new Request('https://sky.vercel.app/api/sync?route=me', { headers: { Origin: 'https://evil.example' } }));
   assert.equal(evil.headers.get('Access-Control-Allow-Origin'), APP);
+});
+
+test('forgotten password: email link, reset, straight back in', { skip: !PGlite && 'pglite not installed' }, async () => {
+  const db = new PGlite();
+  const sql = async (strings, ...vals) => (await db.query(strings.reduce((a, s, i) => a + `$${i}` + s), vals)).rows;
+  const auth = fakeAuth();
+  const handle = core({ sql, authUrl: 'https://auth.test', fetch: auth.fetch });
+  const post = async (route, body) => {
+    const r = await handle(new Request(`https://sky.vercel.app/api/sync?route=${route}`, { method: 'POST', headers: { Origin: APP, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
+    return { status: r.status, r, body: await r.json() };
+  };
+  assert.equal((await post('sign-up', { email: 'jon@example.com', password: 'oldpassword' })).status, 200);
+  assert.equal((await post('forgot-password', { email: 'nope' })).status, 400);
+  const f = await post('forgot-password', { email: ' Jon@Example.com ' });
+  assert.deepEqual(f.body, { ok: true });
+  assert.deepEqual(auth.sent[0], { email: 'jon@example.com', redirectTo: `${APP}/?reset=1` });
+  // unknown email gets the same answer (no account fishing)
+  assert.deepEqual((await post('forgot-password', { email: 'ghost@example.com' })).body, { ok: true });
+  assert.equal((await post('reset-password', { token: 'rt1', password: 'short' })).status, 400);
+  assert.match((await post('reset-password', { token: 'bogus', password: 'newpassword1' })).body.error, /expired/);
+  const r = await post('reset-password', { token: 'rt1', password: 'newpassword1', email: 'jon@example.com' });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.signedIn, true);
+  assert.ok(cookieOf(r), 'signed in with a session cookie');
+  assert.match((await post('reset-password', { token: 'rt1', password: 'newpassword1' })).body.error, /already used/);
+  assert.equal((await post('sign-in', { email: 'jon@example.com', password: 'oldpassword' })).status, 401);
+  assert.equal((await post('sign-in', { email: 'jon@example.com', password: 'newpassword1' })).status, 200);
 });
