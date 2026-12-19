@@ -1,8 +1,8 @@
 // Cloud copy of the log: sign-in and two-way sync with the Neon database behind the Vercel relay (api/sync.js).
 // The phone's IndexedDB stays the working copy, so spotting and logging work offline; this uploads anything
 // new or deleted, then downloads what other devices (e.g. the iPad) changed since the last sync.
-import { relayUrl } from './feeds.js?v=19';
-import { applyRemote, cloudData, markUploaded, missingPhotos, pending, setPhoto, shrinkPhoto } from './store.js?v=19';
+import { relayUrl } from './feeds.js?v=20';
+import { applyRemote, cloudData, markUploaded, missingPhotos, pending, setPhoto, shrinkPhoto } from './store.js?v=20';
 
 const ls = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },

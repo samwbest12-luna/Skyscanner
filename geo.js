@@ -190,6 +190,88 @@ export function boardNow(board, now, windowMin = 20) {
     .sort((a, b) => Math.abs(a.time - now) - Math.abs(b.time - now));
 }
 
+// ---------- airport board ranking ----------
+// Board times are GATE times (off-block / on-block), not wheels. Typical gaps (Europe): pushback to take-off
+// ~14 min, landing to on-block ~6 min. A runway time, when the board has one, is the real wheels time.
+const TAXI_OUT = 14, TAXI_IN = 6;
+const DEP_NOT_YET = new Set(['Expected', 'CheckIn', 'Boarding', 'GateClosed', 'Delayed']);
+const DEP_GONE = new Set(['Departed', 'EnRoute', 'Approaching', 'Arrived', 'Diverted']);
+const ARR_NOT_YET = new Set(['Expected', 'Departed', 'EnRoute', 'Approaching', 'Delayed']);
+const ARR_DONE = new Set(['Arrived']);
+const MIN = 60000;
+
+/** Best guess at wheels-up / wheels-down (ms) and how far off it might be (minutes, 1 sigma). */
+export function wheelsTime(f, fetchedAt = null) {
+  let w, sigma;
+  if (f.timeKind === 'runway') { w = f.time; sigma = 1.5; }
+  else if (f.timeKind === 'expected') { w = f.time + (f.dir === 'dep' ? TAXI_OUT : -TAXI_IN) * MIN; sigma = f.dir === 'dep' ? 6 : 5; }
+  else { w = f.time + (f.dir === 'dep' ? TAXI_OUT + 5 : -TAXI_IN - 5) * MIN; sigma = 15; } // scheduled only: flights run a bit late off the gate, schedules are padded on arrival
+  // The status at the time the board was fetched bounds it: a departure still "Boarding" then hadn't taken off.
+  let bound = null;
+  if (fetchedAt != null && f.status) {
+    const notYet = (f.dir === 'dep' ? DEP_NOT_YET : ARR_NOT_YET).has(f.status);
+    const done = (f.dir === 'dep' ? DEP_GONE : ARR_DONE).has(f.status);
+    if (notYet && w < fetchedAt + 2 * MIN) { w = fetchedAt + 2 * MIN; bound = 'notYet'; }
+    if (done && w > fetchedAt) { w = fetchedAt - 2 * MIN; bound = 'done'; }
+  }
+  return { w, sigma, bound };
+}
+
+/**
+ * Order board movements by how likely each was the plane in the sky at time t, seen from km away from the
+ * airport. Rules:
+ *  - a departure is only in the air AFTER wheels-up, and only near you for a few minutes after it
+ *    (climbing at ~5 km a minute); one that took off later was still at the gate or taxiing;
+ *  - an arrival is only in the air BEFORE wheels-down; one that landed earlier is on the ground,
+ *    one landing much later is still far out (on approach it covers ~4.5 km a minute);
+ *  - the further you are from the airport, the further from wheels time it would pass you;
+ *  - an actual runway time is trusted to a minute or two, an expected gate time less, a bare schedule much less;
+ *  - status when the board was fetched bounds it (still "Boarding" = not airborne yet; "Arrived" = on the ground);
+ *  - track(f) (optional) = what the ADS-B feed/history saw of that flight at time t: { ground, d } (d in m).
+ *    On the ground = very unlikely; tracked close by = very likely; tracked far away = unlikely.
+ * Returns movements whose wheels time is within windowMin of t, each with p (0..1), verdict and why.
+ */
+export function boardRank(board, t, { km = 5, fetchedAt = null, track = null, windowMin = 45 } = {}) {
+  const out = [];
+  for (const f of board) {
+    if (f.time == null || f.status === 'Canceled' || f.status === 'CanceledUncertain') continue;
+    const { w, sigma, bound } = wheelsTime(f, fetchedAt);
+    if (Math.abs(w - t) > windowMin * MIN) continue;
+    const dep = f.dir === 'dep';
+    // When the wheels would have to move for it to be overhead-ish where you are at time t.
+    const ideal = dep ? t - (0.5 + km / 5) * MIN : t + (km / 4.5) * MIN;
+    const slack = 2 + km / 8; // not every flight flies straight over you
+    const z = (w - ideal) / MIN / Math.hypot(sigma, slack);
+    let p = Math.exp(-z * z / 2);
+    // Hard limits from the status: a departure still at the gate when the board was fetched, after the moment
+    // in question, can't have been flying then; nor can an arrival already parked before it.
+    if ((bound === 'notYet' && dep && t < fetchedAt) || (bound === 'done' && !dep && t > fetchedAt)) p *= 0.03;
+    const m = Math.round((w - t) / MIN), am = Math.abs(m);
+    const rough = f.timeKind === 'runway' ? '' : f.timeKind === 'expected' ? ' (from the gate time, roughly)' : ' (from the timetable only, very rough)';
+    let why;
+    if (dep) {
+      if (bound === 'notYet' && w - t > 2 * MIN) why = `still ${f.status === 'Boarding' ? 'boarding' : 'at the gate'} when the board was checked, so not airborne at that time`;
+      else if (m > 2) why = `hadn't taken off yet: wheels up ${am} min later${rough}`;
+      else if (-m > 4 + km / 3) why = `long gone: took off ${am} min before, so ~${Math.round(am * 5)} km away and high by then${rough}`;
+      else why = `${m >= 0 ? `took off ${m ? `${m} min after` : 'right then'}` : `took off ${am} min before`}: right for climbing out${rough}`;
+    } else {
+      if (bound === 'done' && t - w > 2 * MIN) why = 'already landed when the board was checked';
+      else if (m < -2) why = `already on the ground: landed ${am} min before${rough}`;
+      else if (m > 4 + km / 2) why = `still well out: landed ${am} min later, ~${Math.round(am * 4.5)} km away then${rough}`;
+      else why = `${m > 0 ? `landed ${m} min later` : m === 0 ? 'landed right then' : `landed ${am} min before`}: right for being on approach${rough}`;
+    }
+    const tr = track?.(f);
+    if (tr) {
+      if (tr.ground) { p *= 0.1; why = `tracked on the ground at that time · ${why}`; }
+      else if (tr.d < 15000) { p = Math.max(p, 0.85); why = `tracked ${(tr.d / 1000).toFixed(1)} km from you at that time · ${why}`; }
+      else if (tr.d > 40000) { p *= 0.3; why = `tracked ${(tr.d / 1000).toFixed(0)} km away at that time · ${why}`; }
+    }
+    p = +p.toFixed(3);
+    out.push({ ...f, wheels: w, p, verdict: p >= 0.5 ? 'likely' : p >= 0.15 ? 'possible' : 'unlikely', why });
+  }
+  return out.sort((a, b) => b.p - a.p || Math.abs(a.wheels - t) - Math.abs(b.wheels - t));
+}
+
 /**
  * Rank aircraft for a photo taken afterwards. dir = the compass heading the camera faced (iPhones save it
  * in the photo), or null. With a heading: closest to that bearing wins, distance as a tie-break. Without:
