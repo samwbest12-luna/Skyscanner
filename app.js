@@ -563,6 +563,8 @@ function applyVision() {
   const seen = [v.airline !== 'unknown' && v.airlineConfidence >= 0.4 ? v.airline : null, v.typeConfidence >= 0.4 ? v.aircraftType : null].filter(Boolean).join(' · ');
   const reg = v.registration ? ` Reg on the photo looks like ${v.registration}.` : '';
   $('p-vision').textContent = `Photo check: ${seen ? `looks like ${seen}.` : 'can\'t make out the airline or type.'}${reg} ${k > 0 ? 'Lists reordered to match.' : 'Not sure enough to reorder anything.'}`;
+  const bm = $('p-board-msg');
+  bm.textContent = bm.textContent.replace(/closest in time first(, then by the photo check)?\./, k > 0 && ph.boardBase ? 'closest in time first, then by the photo check.' : 'closest in time first.');
   renderPhotoList();
   renderPhotoBoard();
 }

@@ -68,26 +68,33 @@ export async function checkPhoto(body, env, fetchFn = fetch) {
   if (images.reduce((n, s) => n + s.length, 0) > 3_500_000) throw Object.assign(new Error('photo too big'), { status: 413 });
   const models = /^[a-z0-9.,-]{3,200}$/.test(env.GEMINI_MODEL ?? '') ? env.GEMINI_MODEL.split(',') : MODELS;
   const tried = [];
-  for (const [i, model] of models.entries()) {
-    const lite = /lite|gemma/.test(model);
+  const call = async (model, ms) => {
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), i === 0 && models.length > 1 ? 30000 : 15000);
+    const timer = setTimeout(() => ctl.abort(), ms);
     let r, reply;
     try {
       r = await fetchFn(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: 'POST', signal: ctl.signal,
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
-        body: JSON.stringify(buildRequest(images, candidates, lite)),
+        body: JSON.stringify(buildRequest(images, candidates, /lite|gemma/.test(model))),
       });
       reply = await r.json().catch(() => ({}));
-    } catch (e) { tried.push(`${model}: ${e.name === 'AbortError' ? 'timed out' : e.message}`); continue; }
+    } catch (e) { tried.push(`${model}: ${e.name === 'AbortError' ? 'timed out' : e.message}`); return null; }
     finally { clearTimeout(timer); }
     if (r.ok) {
-      try { return { model, ...parseReply(reply, candidates) }; } catch (e) { tried.push(`${model}: ${e.message}`); continue; }
+      try { return { model, ...parseReply(reply, candidates) }; } catch (e) { tried.push(`${model}: ${e.message}`); return null; }
     }
     const msg = reply?.error?.message ?? `HTTP ${r.status}`;
     if (r.status === 400 || r.status === 401 || r.status === 403) throw Object.assign(new Error(`Gemini: ${msg}`), { status: 502 });
-    tried.push(`${model}: ${r.status === 429 ? 'free quota used up for now' : msg.slice(0, 80)}`); // busy or quota: try the next model
-  }
+    tried.push(`${model}: ${r.status === 429 ? 'free quota used up for now' : msg.slice(0, 80)}`); // busy or quota
+    return null;
+  };
+  // The best model and the quick ones run side by side: the best one's answer wins if it comes within 25 s,
+  // otherwise the first quick one that answers.
+  const [best, ...quick] = models;
+  const quickRun = (async () => { for (const m of quick) { const v = await call(m, 15000); if (v) return v; } return null; })();
+  quickRun.catch(() => {});
+  const v = (await call(best, quick.length ? 25000 : 30000)) ?? (await quickRun);
+  if (v) return v;
   throw Object.assign(new Error(`Gemini didn't answer (${tried.join('; ')})`), { status: 503 });
 }

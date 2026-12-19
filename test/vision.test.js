@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { findPlaneBox, rerank, strengthOf } from '../vision.js';
-import { checkPhoto, parseReply } from '../relay/vision.js';
+import { MODELS, checkPhoto, parseReply } from '../relay/vision.js';
 import { handle } from '../relay/core.js';
 
 function sky(w, h, fn) {
@@ -52,17 +52,21 @@ test('parseReply: clamps scores, drops unknown ids, tidies the reg', () => {
   assert.equal(v.registration, 'OO-JAF');
   assert.throws(() => parseReply({ candidates: [{ content: { parts: [{ text: 'nope' }] } }] }, []));
 });
-test('checkPhoto: busy model falls through to the next one', async () => {
+test('checkPhoto: best model busy -> a quick model answers; all busy -> 503', async () => {
   const calls = [];
-  const fake = async (url) => {
-    calls.push(url.match(/models\/([^:]+)/)[1]);
-    return calls.length === 1 ? new Response(JSON.stringify({ error: { message: 'high demand' } }), { status: 503 }) : new Response(JSON.stringify(reply(ans)));
+  const fake = (busy) => async (url) => {
+    const m = url.match(/models\/([^:]+)/)[1];
+    calls.push(m);
+    return busy(m) ? new Response(JSON.stringify({ error: { message: 'high demand' } }), { status: 503 }) : new Response(JSON.stringify(reply(ans)));
   };
-  const v = await checkPhoto({ images: ['QUJD'], candidates: [{ id: 'b5', airline: 'TUI', model: '737' }] }, { GEMINI_API_KEY: 'k' }, fake);
-  assert.equal(calls.length, 2);
-  assert.equal(v.model, calls[1]);
+  const body = { images: ['QUJD'], candidates: [{ id: 'b5', airline: 'TUI', model: '737' }] };
+  const v = await checkPhoto(body, { GEMINI_API_KEY: 'k' }, fake((m) => m === MODELS[0]));
+  assert.equal(v.model, MODELS[1]);
   assert.equal(v.scores.b5, 0.95);
-  await assert.rejects(checkPhoto({ images: [], candidates: [] }, { GEMINI_API_KEY: 'k' }, fake), /no photo/);
+  const w = await checkPhoto(body, { GEMINI_API_KEY: 'k' }, fake(() => false));
+  assert.equal(w.model, MODELS[0]); // best one wins when it answers
+  await assert.rejects(checkPhoto(body, { GEMINI_API_KEY: 'k' }, fake(() => true)), (e) => e.status === 503);
+  await assert.rejects(checkPhoto({ images: [], candidates: [] }, { GEMINI_API_KEY: 'k' }, fake(() => false)), /no photo/);
 });
 test('relay /vision: app origin only, POST only, needs the key', async () => {
   const req = (origin, method = 'POST') => new Request('https://sky-delta-gold.vercel.app/api/relay?route=vision', { method, headers: origin ? { Origin: origin, 'Content-Type': 'application/json' } : {}, body: method === 'POST' ? '{}' : undefined });

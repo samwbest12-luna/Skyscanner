@@ -69,13 +69,13 @@ export function findPlaneBox(gray, w, h) {
 
 /**
  * Reorder a list using the photo check. scoreOf(item) = 0..1 or undefined, strength = 0..1. Each place lost
- * is worth 10 * strength * (1 - score) positions, so a weak answer barely moves anything and nothing drops off.
+ * is worth 15 * strength * (1 - score) positions, so a weak answer barely moves anything and nothing drops off.
  */
 export function rerank(items, scoreOf, strength) {
   if (!(strength > 0)) return items.slice();
   return items.map((it, i) => {
     const s = scoreOf(it);
-    return { it, k: i + (s == null ? 5 : (1 - s) * 10) * strength };
+    return { it, k: i + (s == null ? 7 : (1 - s) * 15) * strength };
   }).sort((a, b) => a.k - b.k).map((x) => x.it);
 }
 
