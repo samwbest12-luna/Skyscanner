@@ -1,6 +1,6 @@
 # Skyscanner
 
-A plane spotting web app for iPhone. Point your phone at a plane and it works out which aircraft it is, registration included, from your GPS position, compass, tilt and live ADS-B data. Then log the sighting with an optional photo.
+A plane spotting web app for iPhone. Point your phone at a plane and it works out which aircraft it is, registration included, from your GPS position, compass, tilt and live ADS-B data. Then log the sighting with an optional photo. Or pick a photo you took earlier and it works out the plane from the photo's time, place and heading, with Google Gemini checking the livery and type.
 
 It runs in Safari. No app store, no computer. Open https://sky-delta-gold.vercel.app, tap **Start spotting**, then add it to your Home Screen with Share, then Add to Home Screen.
 
@@ -22,12 +22,14 @@ It runs in Safari. No app store, no computer. Open https://sky-delta-gold.vercel
 - `store.js`: IndexedDB log (the phone's working copy).
 - `sync.js`: sign-in and two-way sync with the cloud log.
 - `app.js`, `index.html`, `style.css`: UI.
+- `vision.js`: finds the plane in a photo (auto-crop against sky) and reorders candidates by the photo check's answer. Unit tested.
 - `relay/core.js`: the relay logic. `api/relay.js` + `vercel.json` run it on Vercel.
+- `relay/vision.js`: the relay's side of the photo check (calls Gemini). Unit tested.
 - `relay/sync-core.js`: accounts and cloud log. `api/sync.js` runs it on Vercel.
 
 Run the tests with `npm test` (Node 20+). No build step. The cloud log test needs `npm i --no-save @electric-sql/pglite` (an in-memory Postgres) and is skipped without it.
 
-When changing any .js or .css file, bump the `?v=` number everywhere (index.html, app.js, feeds.js, airports.js) so phones fetch the new version instead of a cached one.
+When changing any .js or .css file, bump the `?v=` number everywhere (index.html, app.js, feeds.js, airports.js, sync.js) so phones fetch the new version instead of a cached one.
 
 ## Known guesses (verify outside)
 
@@ -36,7 +38,7 @@ When changing any .js or .css file, bump the `?v=` number everywhere (index.html
 
 ## The relay
 
-Nothing to set up. The app uses the relay at `https://sky-delta-gold.vercel.app`. That's the Vercel project "sky" (London region), linked to this repo, so every push to `main` redeploys it. Open [/test](https://sky-delta-gold.vercel.app/test) to see which feeds answer from it right now. The same Vercel project serves the app itself, so the app and relay share one address. The old GitHub Pages address (samwbest12-luna.github.io/Skyscanner) just redirects there; Pages can be switched off in the repo settings.
+Nothing to set up. The app uses the relay at `https://sky-delta-gold.vercel.app`. That's the Vercel project "sky" (London region), linked to this repo, so every push to `main` redeploys it. Open [/test](https://sky-delta-gold.vercel.app/test) to see which feeds answer from it right now, and whether the RapidAPI and Gemini keys are set. The relay only answers the app's own address and this project's `sky-*.vercel.app` preview deploys. The same Vercel project serves the app itself, so the app and relay share one address. The old GitHub Pages address (samwbest12-luna.github.io/Skyscanner) just redirects there; Pages can be switched off in the repo settings.
 
 To point your phone at a different Vercel deploy, such as a branch preview, open the app with `?relay=` on the end, for example `https://sky-delta-gold.vercel.app/?relay=https://sky-git-mybranch.vercel.app` (sign-in won't carry across to a different address). Only `*.vercel.app` addresses are accepted.
 
@@ -67,6 +69,24 @@ The Photo tab works out which plane is in a photo you took earlier. It reads the
 - **Gaps**: it's the same receivers as the live feed, so a plane the free feeds missed live isn't in the history either. For those, "Check the airport board at that time" asks AeroDataBox for movements 1 hour either side of the photo (2 units, cached). Within the last day that's relative to now; older photos need the airport's UTC offset, taken from the photo's own time zone.
 - Catches made this way are saved with `method: 'photo'`, `seenAt` = the photo's time, `matchSource` and `matchConfidence`.
 
+## Photo check (Gemini)
+
+After the Photo tab has its candidates, it sends the photo to the relay's `/vision` route with the list of flights it's choosing between (airline and type for each). If the plane is small against open sky, the app also sends a crop zoomed in on it. Google's Gemini says which airline and type it can see, any registration it can read, and how well each candidate fits. The app only reorders its lists with that answer, never drops anything, and leaves them alone when Gemini isn't sure. Candidates it rates as a good fit get a "photo match" tag, and a catch confirmed that way gets a higher `matchConfidence`.
+
+- **Key**: `GEMINI_API_KEY` on Vercel, from Google AI Studio's free tier. Never in the app or this repo.
+- **Models**: `gemini-3.5-flash` (best at telling types apart, but 20-35 s and often busy on the free tier) runs side by side with `gemini-3.1-flash-lite` and `gemini-flash-lite-latest` (2-4 s). The best model's answer wins if it arrives within 25 s, otherwise the first quick one that answers. Set `GEMINI_MODEL` on Vercel (comma-separated) to override the list.
+- If the free quota is used up, the Photo tab says "Photo check unavailable" and works as before without it.
+
+## Settings on Vercel (project "sky")
+
+| Variable | What for |
+| :--- | :--- |
+| `RAPIDAPI_KEY` | Airport boards (AeroDataBox) |
+| `GEMINI_API_KEY` | Photo check |
+| `GEMINI_MODEL` | Optional: override the Gemini model list |
+| `DATABASE_URL` | Cloud log (Neon Postgres, set by the Neon integration) |
+| `NEON_AUTH_BASE_URL` | Login (Neon Auth) |
+
 ## Data credits
 
-Flight data from adsb.lol, adsb.fi, airplanes.live, adsb.one and OpenSky. Aircraft details from adsbdb.com. Airport boards from AeroDataBox. Photo history from adsb.fi. Reference photos from planespotters.net (each one credited and linked). airports.json is built from OurAirports (public domain): large/medium airports with scheduled service.
+Flight data from adsb.lol, adsb.fi, airplanes.live, adsb.one and OpenSky. Aircraft details from adsbdb.com. Airport boards from AeroDataBox. Photo history from adsb.fi. Reference photos from planespotters.net (each one credited and linked). Photo check by Google Gemini. airports.json is built from OurAirports (public domain): large/medium airports with scheduled service.
