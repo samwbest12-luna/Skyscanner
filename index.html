@@ -19,11 +19,12 @@ if (location.hostname.endsWith('github.io')) location.replace('https://sky-delta
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=25">
+<link rel="stylesheet" href="style.css?v=26">
 </head>
 <body>
 <header class="hud">
   <a href="#missions" id="hud" class="hud-link" aria-label="Your rank and missions"></a>
+  <a href="#settings" id="gear" class="gear" aria-label="Settings">⚙️</a>
 </header>
 
 <main>
@@ -44,6 +45,11 @@ if (location.hostname.endsWith('github.io')) location.replace('https://sky-delta
           <path d="M100 52 l4 10 22 9 v5 l-22 -5 -1 15 7 6 v4 l-10 -3 -10 3 v-4 l7 -6 -1 -15 -22 5 v-5 l22 -9z" class="plane"/>
         </svg>
         <h2>Ready for your sortie?</h2>
+        <form id="gate-cs-form" class="gate-cs" hidden>
+          <label for="gate-cs">Pick your callsign first. It's your name on the league.</label>
+          <input id="gate-cs" maxlength="20" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="e.g. Skyhawk">
+          <span class="small" id="gate-cs-msg"></span>
+        </form>
         <p>Point the camera at a plane and hit the button. Live radar, your compass and photo AI work out exactly which aircraft it is.</p>
         <button id="cam-go" class="big">Scramble</button>
         <p class="small" id="cam-err"></p>
@@ -62,6 +68,8 @@ if (location.hostname.endsWith('github.io')) location.replace('https://sky-delta
     <ul id="l-steps" class="steps"></ul>
     <div id="l-top"></div>
     <button id="l-claim" class="big claim" hidden>Claim catch</button>
+    <p class="small gate-why" id="l-why" hidden></p>
+    <button id="l-log" class="ghost" hidden>Log it without XP</button>
     <h3 id="l-others-h" hidden>Not that one? Tap the right plane</h3>
     <ul id="l-others" class="list ref"></ul>
     <form id="l-manual" class="row">
@@ -174,6 +182,19 @@ if (location.hostname.endsWith('github.io')) location.replace('https://sky-delta
   <section id="view-log" class="view" hidden>
     <h2>Hangar</h2>
     <div id="h-stats"></div>
+    <h3>Logbook</h3>
+    <div class="stats" id="stats"></div>
+    <ul id="log" class="list"></ul>
+  </section>
+
+  <section id="view-settings" class="view" hidden>
+    <h2>Settings</h2>
+    <form id="set-cs-form" class="settings card">
+      <b>Callsign</b>
+      <p class="small">Your name on the league table.</p>
+      <div class="row"><input id="set-cs" maxlength="20" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="e.g. Skyhawk"><button>Save</button></div>
+      <p class="small" id="set-cs-msg"></p>
+    </form>
     <div id="acct-slot"></div>
     <div id="acct" class="settings acct">
       <form id="acct-out">
@@ -189,14 +210,11 @@ if (location.hostname.endsWith('github.io')) location.replace('https://sky-delta
       </div>
       <p class="small" id="acct-msg"></p>
     </div>
-    <h3>Logbook</h3>
-    <div class="stats" id="stats"></div>
-    <ul id="log" class="list"></ul>
     <div class="row">
       <button id="export" class="ghost">Export CSV</button>
     </div>
     <form id="relay-form" class="settings">
-      <h3>Settings</h3>
+      <h3>Data feeds</h3>
       <p class="small">adsb.lol key (optional, not needed normally): free, no signup. Get an Anonymous key at <a href="https://www.adsb.lol/mmb">adsb.lol/mmb</a> and paste it here. It lasts a month.</p>
       <input id="lol-key" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="adsb.lol API key">
       <button>Save and test</button>
@@ -225,6 +243,6 @@ if (location.hostname.endsWith('github.io')) location.replace('https://sky-delta
   </div>
 </div>
 
-<script type="module" src="app.js?v=25"></script>
+<script type="module" src="app.js?v=26"></script>
 </body>
 </html>
