@@ -9,11 +9,16 @@
 //   /board?icao=EGLL&t=MS&tz=MIN      the same board around a past time (t = UTC ms, tz = airport's UTC offset in minutes)
 //   /history?lat=..&lon=..&t=MS&km=40 every aircraft adsb.fi saw near there at that time (see relay/history.js)
 //   /photo?reg=G-EUPT                 a reference photo of that airframe from planespotters.net
+//   POST /vision {images, candidates} what airline/type Gemini sees in a photo, and how well each candidate fits (needs GEMINI_API_KEY)
 //   /test?lat=..&lon=..&key=..        HTML page: which feeds answer from this host
 import { heatmapUrl, historyAt } from './history.js';
+import { checkPhoto } from './vision.js';
 
-export const VERSION = '6';
+export const VERSION = '7';
 const ALLOWED_ORIGINS = ['https://sky-delta-gold.vercel.app'];
+// This project's own preview deploys (sky-git-<branch>-<team>.vercel.app) may use /vision too.
+const PREVIEW = /^https:\/\/sky-[a-z0-9-]+\.vercel\.app$/;
+const visionCalls = []; // per warm instance: keeps a runaway loop from burning the free Gemini quota
 const UA = { 'User-Agent': 'skyscanner-personal-relay', Accept: 'application/json' };
 
 // adsb.lol needs the free key (?key=). from Vercel adsb.lol works without it too. airplanes.live and adsb.one refuse cloud IPs;
@@ -93,8 +98,9 @@ export async function handle(req, env = {}, opts = {}) {
   const url = new URL(req.url);
   const origin = req.headers.get('Origin');
   const cors = {
-    'Access-Control-Allow-Origin': ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0],
-    'Access-Control-Allow-Methods': 'GET',
+    'Access-Control-Allow-Origin': ALLOWED_ORIGINS.includes(origin) || PREVIEW.test(origin ?? '') ? origin : ALLOWED_ORIGINS[0],
+    'Access-Control-Allow-Methods': 'GET, POST',
+    'Access-Control-Allow-Headers': 'Content-Type',
     'Access-Control-Expose-Headers': 'X-Relay-Version, X-Board-Cache',
     'X-Relay-Version': VERSION,
     'Vary': 'Origin',
@@ -192,6 +198,20 @@ export async function handle(req, env = {}, opts = {}) {
     return new Response(body, { headers: { ...cors, 'Content-Type': 'application/json' } });
   }
 
+  if (route === 'vision') {
+    if (req.method !== 'POST') return json({ error: 'POST a photo' }, 405);
+    if (!(ALLOWED_ORIGINS.includes(origin) || PREVIEW.test(origin ?? ''))) return json({ error: 'only the app can use this' }, 403);
+    if (!env.GEMINI_API_KEY) return json({ error: 'GEMINI_API_KEY not set on Vercel yet' }, 501);
+    const now = Date.now();
+    while (visionCalls.length && visionCalls[0] < now - 600000) visionCalls.shift();
+    if (visionCalls.length >= 30) return json({ error: 'Too many photo checks in the last 10 minutes' }, 429);
+    visionCalls.push(now);
+    let body;
+    try { body = await req.json(); } catch { return json({ error: 'bad request' }, 400); }
+    try { return json(await checkPhoto(body, env), 200, { 'Cache-Control': 'no-store' }); }
+    catch (e) { return json({ error: e.message }, e.status ?? 502); }
+  }
+
   if (route === 'photo') {
     const reg = (url.searchParams.get('reg') || '').toUpperCase();
     if (!/^[A-Z0-9-]{2,10}$/.test(reg)) return json({ error: 'bad reg' }, 400);
@@ -216,6 +236,7 @@ export async function handle(req, env = {}, opts = {}) {
       ['adsbdb.com (details)', adsbdb === 'ok' ? '✅ ok' : `❌ ${adsbdb}`],
       ['adsb.fi history (photo matching)', hist === 'ok' ? '✅ ok' : `❌ ${hist}`],
       ['AeroDataBox key', env.RAPIDAPI_KEY ? '✅ set (not called, to save credits)' : '⚪ not set'],
+      ['Gemini key (photo check)', env.GEMINI_API_KEY ? `✅ set (not called, to save quota)` : '⚪ not set'],
       ['adsb.lol key', key ? '✅ provided' : '⚪ none (add ?key=YOUR_KEY to the address to test with it)']];
     const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Relay test</title>
 <style>body{font:16px/1.5 system-ui,sans-serif;margin:16px;background:#0a1a33;color:#eef3ff}td{padding:6px 10px;border-bottom:1px solid #23406e;vertical-align:top}small{color:#93a6c8}</style></head>
@@ -224,5 +245,5 @@ export async function handle(req, env = {}, opts = {}) {
     return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
   }
 
-  return json({ ok: true, version: VERSION, routes: ['/near', '/aircraft/REG', '/board?icao=EGLL', '/history?lat=&lon=&t=', '/photo?reg=', '/test'] });
+  return json({ ok: true, version: VERSION, routes: ['/near', '/aircraft/REG', '/board?icao=EGLL', '/history?lat=&lon=&t=', '/photo?reg=', 'POST /vision', '/test'] });
 }

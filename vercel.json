@@ -1,11 +1,13 @@
 {
   "regions": ["lhr1"],
+  "functions": { "api/relay.js": { "maxDuration": 60 } },
   "rewrites": [
     {"source": "/near", "destination": "/api/relay?route=near"},
     {"source": "/aircraft/:id", "destination": "/api/relay?route=aircraft&id=:id"},
     {"source": "/board", "destination": "/api/relay?route=board"},
     {"source": "/history", "destination": "/api/relay?route=history"},
     {"source": "/photo", "destination": "/api/relay?route=photo"},
+    {"source": "/vision", "destination": "/api/relay?route=vision"},
     {"source": "/test", "destination": "/api/relay?route=test"},
     {"source": "/account/:route", "destination": "/api/sync?route=:route"},
     {"source": "/catches", "destination": "/api/sync?route=catches"},

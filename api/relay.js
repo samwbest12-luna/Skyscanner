@@ -1,5 +1,5 @@
 // Vercel function entry for the Skyscanner relay. Logic lives in relay/core.js.
-// vercel.json rewrites /near, /aircraft/:id, /board, /history, /photo and /test here.
+// vercel.json rewrites /near, /aircraft/:id, /board, /history, /photo, /vision and /test here.
 import { handle } from '../relay/core.js';
 
 const memo = new Map(); // survives between requests while the function instance stays warm
@@ -11,4 +11,4 @@ const cache = {
 function handler(request) {
   return handle(request, process.env, { platform: `Vercel (${process.env.VERCEL_REGION ?? 'region?'})`, cache });
 }
-export { handler as GET, handler as OPTIONS };
+export { handler as GET, handler as POST, handler as OPTIONS };
