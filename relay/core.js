@@ -12,9 +12,9 @@
 //   POST /vision {images, candidates} what airline/type Gemini sees in a photo, and how well each candidate fits (needs GEMINI_API_KEY)
 //   /test?lat=..&lon=..&key=..        HTML page: which feeds answer from this host
 import { heatmapUrl, historyAt } from './history.js';
-import { checkPhoto } from './vision.js';
+import { MODELS, checkPhoto } from './vision.js';
 
-export const VERSION = '8';
+export const VERSION = '9';
 const ALLOWED_ORIGINS = ['https://sky-delta-gold.vercel.app'];
 // This project's own preview deploys (sky-git-<branch>-<team>.vercel.app) may use /vision too.
 const PREVIEW = /^https:\/\/sky-[a-z0-9-]+\.vercel\.app$/;
@@ -231,11 +231,21 @@ export async function handle(req, env = {}, opts = {}) {
     try { const r = await fetch('https://api.adsbdb.com/v0/aircraft/G-EUPT', { headers: UA }); adsbdb = r.ok ? 'ok' : `HTTP ${r.status}`; } catch (e) { adsbdb = e.message; }
     let hist;
     try { const r = await fetch(heatmapUrl(Date.now() - 3 * 3600000), { method: 'HEAD', headers: { 'User-Agent': UA['User-Agent'] } }); hist = r.ok ? 'ok' : `HTTP ${r.status}`; } catch (e) { hist = e.message; }
+    // Gemini: listing the models is free (no generation quota) and shows whether the ones the app asks still exist.
+    let gem = '⚪ not set';
+    if (env.GEMINI_API_KEY) {
+      try {
+        const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000', { headers: { 'x-goog-api-key': env.GEMINI_API_KEY } });
+        const names = new Set(((await r.json().catch(() => ({}))).models ?? []).map((m) => String(m.name).replace(/^models\//, '')));
+        const models = /^[a-z0-9.,-]{3,200}$/.test(env.GEMINI_MODEL ?? '') ? env.GEMINI_MODEL.split(',') : MODELS;
+        gem = r.ok ? `✅ set · ${models.map((m) => `${m} ${names.has(m) ? '✅' : '❌ not offered'}`).join(' · ')}` : `❌ key set but Google said HTTP ${r.status}`;
+      } catch (e) { gem = `❌ key set, model list failed: ${e.message}`; }
+    }
     const rows = [...Object.entries(feeds).map(([n, v]) => [n, v.startsWith('ok') ? `✅ ${v.slice(3)} aircraft (${detail[n].ms} ms)` : `❌ ${v}`]),
       ['adsbdb.com (details)', adsbdb === 'ok' ? '✅ ok' : `❌ ${adsbdb}`],
       ['adsb.fi history (photo matching)', hist === 'ok' ? '✅ ok' : `❌ ${hist}`],
       ['AeroDataBox key', env.RAPIDAPI_KEY ? '✅ set (not called, to save credits)' : '⚪ not set'],
-      ['Gemini key (photo check)', env.GEMINI_API_KEY ? `✅ set (not called, to save quota)` : '⚪ not set'],
+      ['Gemini key (photo check)', gem],
       ['adsb.lol key', key ? '✅ provided' : '⚪ none (add ?key=YOUR_KEY to the address to test with it)']];
     const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Relay test</title>
 <style>body{font:16px/1.5 system-ui,sans-serif;margin:16px;background:#0a1a33;color:#eef3ff}td{padding:6px 10px;border-bottom:1px solid #23406e;vertical-align:top}small{color:#93a6c8}</style></head>
