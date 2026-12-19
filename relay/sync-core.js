@@ -1,9 +1,18 @@
 // Logic behind api/sync.js, kept free of Vercel and the Neon driver so it can be unit tested.
 // deps: { sql: tagged-template Postgres query fn (Neon serverless), authUrl: Neon Auth base URL, fetch }
-const APP_ORIGIN = 'https://samwbest12-luna.github.io';
-const VERCEL = /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.vercel\.app$/i;
+const APP_ORIGIN = 'https://sky-delta-gold.vercel.app';
+const VERCEL = /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.vercel\.app$/i; // preview deploys too
 const SESSION_COOKIE = '__Secure-neon-auth.session_token';
 const MAX_ITEMS = 200, MAX_PHOTO = 4 * 1024 * 1024;
+const OUR_COOKIE = '__Host-sky_session';
+const sessionCookie = (token, maxAge) => `${OUR_COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
+const cookieValue = (req, name) => {
+  for (const part of (req.headers.get('Cookie') || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0 && part.slice(0, i).trim() === name) return part.slice(i + 1).trim();
+  }
+  return '';
+};
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Pull the session token cookie value out of Neon Auth's Set-Cookie headers. */
@@ -75,13 +84,14 @@ export function core({ sql, authUrl, fetch }) {
     const cors = {
       'Access-Control-Allow-Origin': okOrigin ? reqOrigin : APP_ORIGIN,
       'Access-Control-Allow-Methods': 'GET, POST, PUT',
+      'Access-Control-Allow-Credentials': 'true',
       'Access-Control-Allow-Headers': 'Authorization, Content-Type',
       'Access-Control-Max-Age': '86400',
       'Cache-Control': 'no-store',
       Vary: 'Origin',
     };
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
-    const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+    const json = (body, status = 200, extra = {}) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json', ...extra } });
     const route = url.searchParams.get('route') || '';
     const authOrigin = okOrigin ? reqOrigin : APP_ORIGIN;
 
@@ -109,17 +119,18 @@ export function core({ sql, authUrl, fetch }) {
         if (!token) return json({ error: 'Account made, but no session came back. Is email verification switched on in Neon Auth? Turn it off.' }, 502);
         const user = publicUser(out.user);
         sessions.set(token, { user, until: Date.now() + 60_000 });
-        return json({ token, user });
+        // Kept in an HttpOnly cookie on this site, so page scripts never see it.
+        return json({ user }, 200, { 'Set-Cookie': sessionCookie(token, 60 * 60 * 24 * 30) });
       }
 
-      const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
+      const token = cookieValue(req, OUR_COOKIE) || (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
       const user = await userFor(token, authOrigin);
-      if (!user) return json({ error: 'Not signed in (or the session expired). Sign in again.' }, 401);
+      if (!user) return json({ error: 'Not signed in (or the session expired). Sign in again.' }, 401, token ? { 'Set-Cookie': sessionCookie('', 0) } : {});
 
       if (route === 'sign-out') {
         sessions.delete(token);
         await authFetch('sign-out', { origin: authOrigin, token, body: {} }).catch(() => {});
-        return json({ ok: true });
+        return json({ ok: true }, 200, { 'Set-Cookie': sessionCookie('', 0) });
       }
       if (route === 'me') return json({ user });
 

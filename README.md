@@ -2,7 +2,7 @@
 
 A plane spotting web app for iPhone. Point your phone at a plane and it works out which aircraft it is, registration included, from your GPS position, compass, tilt and live ADS-B data. Then log the sighting with an optional photo.
 
-It runs in Safari. No app store, no computer. Open https://samwbest12-luna.github.io/Skyscanner/ (capital S), tap **Start spotting**, then add it to your Home Screen with Share, then Add to Home Screen.
+It runs in Safari. No app store, no computer. Open https://sky-delta-gold.vercel.app, tap **Start spotting**, then add it to your Home Screen with Share, then Add to Home Screen.
 
 ## How it works
 
@@ -34,9 +34,9 @@ When changing any .js or .css file, bump the `?v=` number everywhere (index.html
 
 ## The relay
 
-Nothing to set up. The app uses the relay at `https://sky-delta-gold.vercel.app`. That's the Vercel project "sky" (London region), linked to this repo, so every push to `main` redeploys it. Open [/test](https://sky-delta-gold.vercel.app/test) to see which feeds answer from it right now. It only answers the app's own site (`https://samwbest12-luna.github.io`).
+Nothing to set up. The app uses the relay at `https://sky-delta-gold.vercel.app`. That's the Vercel project "sky" (London region), linked to this repo, so every push to `main` redeploys it. Open [/test](https://sky-delta-gold.vercel.app/test) to see which feeds answer from it right now. The same Vercel project serves the app itself, so the app and relay share one address. The old GitHub Pages address (samwbest12-luna.github.io/Skyscanner) just redirects there; Pages can be switched off in the repo settings.
 
-To point your phone at a different Vercel deploy, such as a branch preview, open the app with `?relay=` on the end, for example `https://samwbest12-luna.github.io/Skyscanner/?relay=https://sky-git-mybranch.vercel.app`. Only `*.vercel.app` addresses are accepted.
+To point your phone at a different Vercel deploy, such as a branch preview, open the app with `?relay=` on the end, for example `https://sky-delta-gold.vercel.app/?relay=https://sky-git-mybranch.vercel.app` (sign-in won't carry across to a different address). Only `*.vercel.app` addresses are accepted.
 
 The adsb.lol key box under My log is optional. If you paste a free key from https://www.adsb.lol/mmb, the phone tries adsb.lol directly first and passes the key to the relay too.
 
@@ -51,7 +51,7 @@ The RapidAPI key is a secret on the relay called `RAPIDAPI_KEY`, never in the ap
 Sign in under My log to keep the log online and in step across devices. The phone's IndexedDB stays the working copy, so logging works with no signal; `sync.js` uploads new sightings, deletes and photos, then downloads what other devices changed. It syncs after each change, when the app comes back to the front, when the signal returns and every 5 minutes. Sightings logged before you first sign in are uploaded on that first sync.
 
 - **Database**: Neon Postgres (free plan: 1 GB per project), added to the Vercel project "sky" from the Vercel Marketplace, which sets `DATABASE_URL`. Tables `catches` (one row per sighting, the sighting itself as JSON) and `catch_photos` are created on first use. Photos go up at 1024 px (~100-150 KB) to keep well inside 1 GB.
-- **Login**: Neon Auth (managed Better Auth, free up to 60,000 users a month), email and password. Its URL goes in `NEON_AUTH_BASE_URL` on Vercel. Safari won't keep another site's login cookie, so the relay signs in on the phone's behalf and returns the session token; the app sends it as `Authorization: Bearer`. In Neon Auth, email verification must be off and `https://samwbest12-luna.github.io` must be a trusted domain.
+- **Login**: Neon Auth (managed Better Auth, free up to 60,000 users a month), email and password. Its URL goes in `NEON_AUTH_BASE_URL` on Vercel. The relay signs in with Neon Auth for the app and keeps the session in an HttpOnly cookie on the app's own address, so page scripts never see it. In Neon Auth, email verification must be off and `https://sky-delta-gold.vercel.app` must be a trusted domain.
 - **Check it**: https://sky-delta-gold.vercel.app/account/health says whether the database and Neon Auth are reachable.
 - Anyone can create an account, but each account only ever sees its own sightings.
 

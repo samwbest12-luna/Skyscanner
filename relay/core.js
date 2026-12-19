@@ -8,7 +8,7 @@
 //   /board?icao=EGLL                  AeroDataBox arrivals+departures (needs RAPIDAPI_KEY secret)
 //   /test?lat=..&lon=..&key=..        HTML page: which feeds answer from this host
 export const VERSION = '5';
-const ALLOWED_ORIGINS = ['https://samwbest12-luna.github.io'];
+const ALLOWED_ORIGINS = ['https://sky-delta-gold.vercel.app'];
 const UA = { 'User-Agent': 'skyscanner-personal-relay', Accept: 'application/json' };
 
 // adsb.lol needs the free key (?key=). from Vercel adsb.lol works without it too. airplanes.live and adsb.one refuse cloud IPs;

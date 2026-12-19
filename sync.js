@@ -12,18 +12,18 @@ export const account = () => { try { return JSON.parse(ls.get('account') || 'nul
 export const syncState = { busy: false, lastOk: Number(ls.get('lastSync')) || 0, error: null };
 const notify = () => dispatchEvent(new Event('sync-state'));
 
-async function api(path, { method = 'GET', body, raw, token = account()?.token } = {}) {
+// The login itself is an HttpOnly cookie the relay sets (same site), so it isn't stored or readable here.
+async function api(path, { method = 'GET', body, raw, authed = !!account() } = {}) {
   const headers = {};
-  if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (raw) headers['Content-Type'] = raw.type || 'image/jpeg';
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 20000);
   let r;
-  try { r = await fetch(`${relayUrl()}${path}`, { method, headers, body: raw ?? (body !== undefined ? JSON.stringify(body) : undefined), signal: ctl.signal }); }
+  try { r = await fetch(`${relayUrl()}${path}`, { method, headers, credentials: 'include', body: raw ?? (body !== undefined ? JSON.stringify(body) : undefined), signal: ctl.signal }); }
   catch (e) { throw new Error(e.name === 'AbortError' ? 'timed out' : 'no connection'); }
   finally { clearTimeout(timer); }
-  if (r.status === 401 && token) { signedOut(); throw new Error('Signed out: please sign in again'); }
+  if (r.status === 401 && authed) { signedOut(); throw new Error('Signed out: please sign in again'); }
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
   return r;
 }
@@ -31,9 +31,9 @@ async function api(path, { method = 'GET', body, raw, token = account()?.token }
 function signedOut() { ls.set('account', null); ls.set('syncCursor', null); notify(); }
 
 export async function signIn(email, password, create = false) {
-  const r = await api(create ? '/account/sign-up' : '/account/sign-in', { method: 'POST', body: { email, password }, token: null });
-  const { token, user } = await r.json();
-  ls.set('account', JSON.stringify({ token, email: user?.email ?? email }));
+  const r = await api(create ? '/account/sign-up' : '/account/sign-in', { method: 'POST', body: { email, password }, authed: false });
+  const { user } = await r.json();
+  ls.set('account', JSON.stringify({ email: user?.email ?? email }));
   ls.set('syncCursor', null); // first sync after sign-in downloads everything
   notify();
   return sync();

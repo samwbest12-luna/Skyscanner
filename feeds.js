@@ -15,7 +15,9 @@ export function setLolKey(k) { lsSet('lolkey', String(k || '').trim()); }
 
 const VERCEL = /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.vercel\.app$/i;
 // Anything stored that isn't a Vercel address (e.g. the old Cloudflare relay) is ignored.
-export function relayUrl() { const u = (lsGet('relay') || '').replace(/\/+$/, ''); return VERCEL.test(u) ? u : DEFAULT_RELAY; }
+// The app is served by the relay's own Vercel project, so normally that's just this site.
+const HERE = typeof location !== 'undefined' && VERCEL.test(location.origin) ? location.origin : DEFAULT_RELAY;
+export function relayUrl() { const u = (lsGet('relay') || '').replace(/\/+$/, ''); return VERCEL.test(u) ? u : HERE; }
 export function setRelayUrl(u) {
   u = String(u || '').trim();
   if (u && !/^https?:\/\//i.test(u)) u = `https://${u}`;

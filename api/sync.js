@@ -1,13 +1,13 @@
 // Accounts and the cloud copy of the sighting log. Vercel function; vercel.json rewrites /account/* and /catches* here.
 //
-// Login is Neon Auth (managed Better Auth). Neon Auth keeps the session in a cookie, but Safari won't keep a
-// cookie for another site (the app is on github.io), so this function signs in on the phone's behalf and hands
-// the session token back. The app keeps it and sends it as "Authorization: Bearer ...". Each request checks it
-// with Neon Auth's /get-session, so a token is only as good as the Neon Auth session behind it.
+// Login is Neon Auth (managed Better Auth). This function signs in with Neon Auth on the app's behalf and keeps
+// the Neon session token in an HttpOnly cookie on this site (same site as the app, so Safari keeps it).
+// Each request checks it with Neon Auth's /get-session, so it's only as good as the Neon Auth session behind it.
+// "Authorization: Bearer <token>" also works, for scripts and tests.
 //
 // Routes:
-//   POST /account/sign-up   {email, password, name?}  -> {token, user}
-//   POST /account/sign-in   {email, password}         -> {token, user}
+//   POST /account/sign-up   {email, password, name?}  -> {user} + session cookie
+//   POST /account/sign-in   {email, password}         -> {user} + session cookie
 //   POST /account/sign-out
 //   GET  /account/me                                  -> {user}
 //   GET  /account/health                              -> which settings are present (no secrets)

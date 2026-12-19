@@ -7,7 +7,8 @@ import { core, sessionTokenFrom } from '../relay/sync-core.js';
 let PGlite = null;
 try { ({ PGlite } = await import('@electric-sql/pglite')); } catch {}
 
-const APP = 'https://samwbest12-luna.github.io';
+const APP = 'https://sky-delta-gold.vercel.app';
+const cookieOf = (res) => (res.r.headers.get('Set-Cookie') || '').match(/__Host-sky_session=([^;]*)/)?.[1];
 const U1 = '11111111-1111-4111-8111-111111111111', U2 = '22222222-2222-4222-8222-222222222222';
 
 function fakeAuth() {
@@ -57,12 +58,13 @@ test('sign up, push, pull, photos, deletes, users kept apart', { skip: !PGlite &
   };
   const auth = fakeAuth();
   const handle = core({ sql, authUrl: 'https://auth.test', fetch: auth.fetch });
-  const call = async (method, path, { token, body, raw } = {}) => {
+  const call = async (method, path, { token, cookie, body, raw } = {}) => {
     const [p, q] = path.split('?');
     const route = { '/account/sign-up': 'sign-up', '/account/sign-in': 'sign-in', '/account/me': 'me', '/account/sign-out': 'sign-out', '/catches': 'catches', '/catches/photo': 'photo' }[p];
     const url = `https://sky.vercel.app/api/sync?route=${route}${q ? `&${q}` : ''}`;
     const headers = { Origin: APP };
     if (token) headers.Authorization = `Bearer ${token}`;
+    if (cookie) headers.Cookie = `__Host-sky_session=${cookie}`;
     if (body) headers['Content-Type'] = 'application/json';
     const r = await handle(new Request(url, { method, headers, body: raw ?? (body ? JSON.stringify(body) : undefined) }));
     return { status: r.status, r, body: r.headers.get('Content-Type') === 'application/json' ? await r.json() : null };
@@ -73,7 +75,11 @@ test('sign up, push, pull, photos, deletes, users kept apart', { skip: !PGlite &
   assert.equal(jon.status, 200);
   assert.equal(jon.body.user.email, 'jon@example.com');
   assert.ok(auth.calls.every((c) => c.origin === APP), 'app origin passed to Neon Auth');
-  const t = jon.body.token;
+  const t = cookieOf(jon);
+  assert.ok(t, 'session cookie set');
+  assert.match(jon.r.headers.get('Set-Cookie'), /HttpOnly; Secure; SameSite=Lax/);
+  assert.equal(jon.body.token, undefined, 'token not handed to page scripts');
+  assert.equal((await call('GET', '/account/me', { cookie: t })).body.user.email, 'jon@example.com');
   assert.equal((await call('POST', '/account/sign-in', { body: { email: 'jon@example.com', password: 'nope' } })).status, 401);
   assert.equal((await call('GET', '/account/me', { token: t })).body.user.id, 'user-1');
 
@@ -101,9 +107,9 @@ test('sign up, push, pull, photos, deletes, users kept apart', { skip: !PGlite &
 
   // another user sees nothing of Jon's
   const amy = await call('POST', '/account/sign-up', { body: { email: 'amy@example.com', password: 'longpassword' } });
-  assert.equal((await call('GET', '/catches', { token: amy.body.token })).body.items.length, 0);
-  assert.equal((await call('GET', `/catches/photo?uid=${U1}`, { token: amy.body.token })).status, 404);
-  assert.equal((await call('PUT', `/catches/photo?uid=${U1}`, { token: amy.body.token, raw: jpeg })).status, 409);
+  assert.equal((await call('GET', '/catches', { token: cookieOf(amy) })).body.items.length, 0);
+  assert.equal((await call('GET', `/catches/photo?uid=${U1}`, { token: cookieOf(amy) })).status, 404);
+  assert.equal((await call('PUT', `/catches/photo?uid=${U1}`, { token: cookieOf(amy), raw: jpeg })).status, 409);
 
   // delete goes down as a marker, photo goes
   const c2 = pull.body.cursor;
@@ -117,6 +123,7 @@ test('sign up, push, pull, photos, deletes, users kept apart', { skip: !PGlite &
   const fresh = core({ sql, authUrl: 'https://auth.test', fetch: auth.fetch }); // no warm cache
   const r = await fresh(new Request('https://sky.vercel.app/api/sync?route=me', { headers: { Origin: APP, Authorization: `Bearer ${t}` } }));
   assert.equal(r.status, 401);
+  assert.match(r.headers.get('Set-Cookie'), /Max-Age=0/, 'dead cookie cleared');
 
   // CORS: preflight from the app works, unknown sites don't get their origin echoed
   const pre = await handle(new Request('https://sky.vercel.app/api/sync?route=catches', { method: 'OPTIONS', headers: { Origin: APP } }));
