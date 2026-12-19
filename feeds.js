@@ -1,10 +1,10 @@
-import { parseBoard, parseFeed, parseOpenSky } from './geo.js?v=22';
+import { parseBoard, parseFeed } from './geo.js?v=23';
 
 // The ADS-B feeds don't allow browser (CORS) requests, so the app talks to a small relay on
 // Vercel (api/relay.js + relay/core.js) that asks every feed at once and merges whatever answers.
 // With a free adsb.lol key the app first tries adsb.lol directly. A ?relay=https://x.vercel.app
 // link (e.g. a preview deploy) overrides DEFAULT_RELAY on this phone.
-export const FEED_SITES = { 'adsb.fi': 'https://adsb.fi', 'adsb.lol': 'https://adsb.lol' };
+export const FEED_SITES = { 'adsb.fi': 'https://adsb.fi', 'adsb.lol': 'https://adsb.lol', FR24: 'https://www.flightradar24.com' };
 const DEFAULT_RELAY = 'https://sky-delta-gold.vercel.app';
 
 function lsGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
@@ -65,20 +65,6 @@ export async function fetchNearby(lat, lon, nm = 25) {
   if (!r.ok) throw new Error(body.error || `relay HTTP ${r.status}`);
   const name = body.feed ?? 'ADS-B';
   return { list: parseFeed(body), feed: { name, site: FEED_SITES[name.split(' + ')[0]] ?? 'https://adsb.lol' }, feeds: body.feeds ?? null };
-}
-
-/**
- * OpenSky Network, straight from the phone (it blocks cloud servers, so not via the relay).
- * Anonymous: 400 credits/day, 1 credit per call for a box this size, so we poll it every 30 s.
- * Throws if the browser can't reach it (e.g. no CORS); the app then just stops asking.
- */
-export async function fetchOpenSky(lat, lon) {
-  const dLat = 0.4, dLon = 0.65; // ~45 km box, under 25 sq° = 1 credit
-  const q = `lamin=${(lat - dLat).toFixed(3)}&lomin=${(lon - dLon).toFixed(3)}&lamax=${(lat + dLat).toFixed(3)}&lomax=${(lon + dLon).toFixed(3)}`;
-  const r = await get(`https://opensky-network.org/api/states/all?${q}`);
-  if (r.status === 429) throw Object.assign(new Error('OpenSky daily limit reached'), { soft: true });
-  if (!r.ok) throw new Error(`OpenSky HTTP ${r.status}`);
-  return parseOpenSky(await r.json());
 }
 
 /**

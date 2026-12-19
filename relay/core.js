@@ -14,36 +14,43 @@
 import { heatmapUrl, historyAt } from './history.js';
 import { MODELS, checkPhoto } from './vision.js';
 
-export const VERSION = '9';
+export const VERSION = '10';
 const ALLOWED_ORIGINS = ['https://sky-delta-gold.vercel.app'];
 // This project's own preview deploys (sky-git-<branch>-<team>.vercel.app) may use /vision too.
 const PREVIEW = /^https:\/\/sky-[a-z0-9-]+\.vercel\.app$/;
 const visionCalls = []; // per warm instance: keeps a runaway loop from burning the free Gemini quota
 const UA = { 'User-Agent': 'skyscanner-personal-relay', Accept: 'application/json' };
 
-// adsb.lol takes an optional free key (?key=) and works from Vercel without one. OpenSky refuses most cloud hosts (it's tried
-// anyway). All are tried; whichever answer get merged. Dropped 2026-12-19: airplanes.live (now paid-only, $25+/month) and
-// adsb.one (Cloudflare blocks it even from a home browser).
+// adsb.lol takes an optional free key (?key=) and works from Vercel without one. All are tried; whichever answer get merged.
+// Dropped 2026-12-19: airplanes.live (now paid-only), adsb.one (Cloudflare blocks it even from a home browser) and OpenSky
+// (drops connections from Vercel/AWS, so every /near waited 6 s for its timeout).
+// FR24: Flightradar24's own map feed (the unofficial endpoint the FlightRadarAPI libraries use). Not a public API: against
+// FR24's terms, personal use only, may stop working or block us at any time. Its receivers fill the low-level gaps
+// (e.g. approaches into Tenerife South) that the community feeds miss.
+const box = (la, lo, nm) => { const dLat = nm / 60, dLon = nm / 60 / Math.cos((la * Math.PI) / 180); return [+la - dLat, +la + dLat, +lo - dLon, +lo + dLon]; };
 const FEEDS = [
   ['adsb.lol', (la, lo, nm) => `https://api.adsb.lol/v2/point/${la}/${lo}/${nm}`],
   ['adsb.fi', (la, lo, nm) => `https://opendata.adsb.fi/api/v3/lat/${la}/lon/${lo}/dist/${nm}`],
-  ['OpenSky', (la, lo, nm) => {
-    const dLat = nm / 60, dLon = nm / 60 / Math.cos((la * Math.PI) / 180);
-    return `https://opensky-network.org/api/states/all?lamin=${(la - dLat).toFixed(3)}&lomin=${(lo - dLon).toFixed(3)}&lamax=${(+la + dLat).toFixed(3)}&lomax=${(+lo + dLon).toFixed(3)}`;
+  ['FR24', (la, lo, nm) => {
+    const [s, n, w, e] = box(la, lo, nm).map((v) => v.toFixed(3));
+    return `https://data-cloud.flightradar24.com/zones/fcgi/feed.js?bounds=${n},${s},${w},${e}&faa=1&satellite=1&mlat=1&flarm=0&adsb=1&gnd=1&air=1&vehicles=0&estimated=0&maxage=900&gliders=0&stats=0`;
   }],
 ];
 
-// OpenSky rows -> ADSBexchange-v2-style objects so the app only needs one parser.
-function openSkyToAc(data) {
-  const now = data?.time ?? Date.now() / 1000;
-  return (data?.states ?? []).filter((r) => typeof r[5] === 'number' && typeof r[6] === 'number').map((r) => ({
-    hex: String(r[0]).toLowerCase(), flight: r[1]?.trim() || undefined, lat: r[6], lon: r[5],
-    alt_baro: r[8] ? 'ground' : r[7] != null ? Math.round(r[7] / 0.3048) : undefined,
-    alt_geom: r[13] != null && !r[8] ? Math.round(r[13] / 0.3048) : undefined,
-    gs: r[9] != null ? r[9] / 0.514444 : undefined, track: r[10] ?? undefined,
-    baro_rate: r[11] != null ? Math.round(r[11] * 196.85) : undefined,
-    seen_pos: r[3] != null ? Math.max(0, now - r[3]) : undefined,
-  }));
+// FR24 feed.js rows -> ADSBexchange-v2-style objects. Row layout: [hex, lat, lon, track, alt ft, speed kt, squawk, radar,
+// type, reg, time s, from, to, flight no, on ground, v/s ft/min, callsign, glider, airline].
+export function fr24ToAc(data, nowS = Date.now() / 1000) {
+  return Object.entries(data ?? {}).flatMap(([id, r]) => {
+    if (!Array.isArray(r) || typeof r[1] !== 'number' || typeof r[2] !== 'number' || !r[0]) return [];
+    const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+    return [{
+      hex: String(r[0]).toLowerCase(), lat: r[1], lon: r[2], track: r[3], gs: r[5],
+      alt_baro: r[14] ? 'ground' : r[4], baro_rate: r[15] || undefined, squawk: str(r[6]),
+      t: str(r[8]), r: str(r[9]), flight: str(r[16]) ?? str(r[13]),
+      seen_pos: typeof r[10] === 'number' ? Math.max(0, nowS - r[10]) : undefined,
+      route: r[11] || r[12] ? `${r[11] || '?'}-${r[12] || '?'}` : undefined, fr24: id,
+    }];
+  });
 }
 
 async function getFeed(name, url, key) {
@@ -56,7 +63,7 @@ async function getFeed(name, url, key) {
     const r = await fetch(url, { headers, signal: ctl.signal });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const data = await r.json();
-    const ac = name === 'OpenSky' ? openSkyToAc(data) : Array.isArray(data.ac) ? data.ac : Array.isArray(data.aircraft) ? data.aircraft : [];
+    const ac = name === 'FR24' ? fr24ToAc(data) : Array.isArray(data.ac) ? data.ac : Array.isArray(data.aircraft) ? data.aircraft : [];
     return { name, ac, ms: Date.now() - t0 };
   } catch (e) {
     throw new Error(e.name === 'AbortError' ? 'timeout' : e.message);

@@ -7,15 +7,15 @@ It runs in Safari. No app store, no computer. Open https://sky-delta-gold.vercel
 ## How it works
 
 1. GPS gives your position. The device orientation gives where the back camera points (azimuth and elevation).
-2. Every 12 s it asks the relay for aircraft within 25 nm. The free community ADS-B feeds block direct browser requests (no CORS), so a small relay fetches them for the phone. The relay asks [adsb.lol](https://adsb.lol) and [adsb.fi](https://adsb.fi) at once (plus OpenSky, which usually refuses Vercel) and merges whichever answer. airplanes.live (now paid-only) and adsb.one (blocks everything behind Cloudflare) were dropped in December 2026. All feeds are personal, non-commercial use only.
-3. The phone also asks [AvioADSB](https://avioadsb.org) directly every 90 s (keyless limit: 100 requests a day), and tries [OpenSky](https://opensky-network.org) directly (browsers are usually refused, so it gives up after one failure). Planes that drop out of coverage, usually low on approach, are kept for 4 minutes as dashed "estimated" tracks, flown on along their last heading, speed and descent rate. Everything that passed within 20 km stays in a 15-minute "Recently near you" list.
+2. Every 12 s it asks the relay for aircraft within 25 nm. The free community ADS-B feeds block direct browser requests (no CORS), so a small relay fetches them for the phone. The relay asks [adsb.lol](https://adsb.lol), [adsb.fi](https://adsb.fi) and Flightradar24's map feed at once and merges whichever answer. The FR24 feed is unofficial (the endpoint the FlightRadarAPI libraries use): against FR24's terms, personal use only, and it can break or be blocked at any time. airplanes.live (now paid-only), adsb.one (blocks everything behind Cloudflare) and OpenSky (blocks cloud servers and browsers) were dropped in December 2026. All feeds are personal, non-commercial use only.
+3. The phone also asks [AvioADSB](https://avioadsb.org) directly every 90 s (keyless limit: 100 requests a day). Planes that drop out of coverage, usually low on approach, are kept for 4 minutes as dashed "estimated" tracks, flown on along their last heading, speed and descent rate. Everything that passed within 20 km stays in a 15-minute "Recently near you" list.
 4. Positions are extrapolated for data age, converted to azimuth and elevation in your sky, and ranked by angular miss from where you're pointing. It's shown on a heading-up sky radar. If nothing matches, the nearest aircraft are shown instead.
 5. Tap the match. Details come from [adsbdb.com](https://www.adsbdb.com) via the relay. Sightings, with photos, are stored on the phone in IndexedDB, and you can export them as CSV. Sign in under My log and they're also kept in a cloud log (Neon Postgres), shared between your iPhone and iPad.
 
 ## Files
 
 - `geo.js`: all the maths (camera direction, sky positions, ranking, merging feeds, reg normalising, feed and board parsing). Unit tested.
-- `feeds.js`: talking to the relay, AvioADSB, OpenSky and adsb.lol direct, adsbdb lookups, airport boards.
+- `feeds.js`: talking to the relay, AvioADSB and adsb.lol direct, adsbdb lookups, airport boards.
 - `exif.js`: reads a photo's time, place and camera heading (JPEG and HEIC). Unit tested.
 - `relay/history.js`: reads adsb.fi's half-hourly history files for photo matching. Unit tested.
 - `airports.js`, `airports.json`: airport list for finding your nearest airport without API calls.
@@ -102,4 +102,4 @@ After the Photo tab has its candidates, it sends the photo to the relay's `/visi
 
 ## Data credits
 
-Flight data from adsb.lol, adsb.fi, AvioADSB (CC BY-NC 4.0) and OpenSky. Aircraft details from adsbdb.com. Airport boards from AeroDataBox. Photo history from adsb.fi. Reference photos from planespotters.net (each one credited and linked). Photo check by Google Gemini. airports.json is built from OurAirports (public domain): large/medium airports with scheduled service.
+Flight data from adsb.lol, adsb.fi, AvioADSB (CC BY-NC 4.0) and Flightradar24 (unofficial feed, personal use). Aircraft details from adsbdb.com. Airport boards from AeroDataBox. Photo history from adsb.fi. Reference photos from planespotters.net (each one credited and linked). Photo check by Google Gemini. airports.json is built from OurAirports (public domain): large/medium airports with scheduled service.
