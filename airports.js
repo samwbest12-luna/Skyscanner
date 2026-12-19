@@ -27,7 +27,7 @@ let full = null;
 export async function loadAirports() {
   if (full) return full;
   try {
-    const r = await fetch('airports.json?v=23');
+    const r = await fetch('airports.json?v=24');
     if (!r.ok) throw new Error(r.status);
     full = (await r.json()).map(([icao, name, lat, lon]) => ({ icao, name, lat, lon }));
   } catch { return FALLBACK; }

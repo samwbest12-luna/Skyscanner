@@ -19,7 +19,7 @@ if (location.hostname.endsWith('github.io')) location.replace('https://sky-delta
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=23">
+<link rel="stylesheet" href="style.css?v=24">
 </head>
 <body>
 <header>
@@ -78,7 +78,9 @@ if (location.hostname.endsWith('github.io')) location.replace('https://sky-delta
     <p>Pick a photo you took of a plane. The app finds which aircraft were near you at that moment, using adsb.fi's flight history.</p>
     <p class="small">In the photo picker, tap <b>Options</b> and turn on <b>Location</b>, or Safari strips where you were from the photo. History lags up to 30 minutes, and anything the free feeds didn't see live isn't in it either: try the airport board for those.</p>
     <label class="btn"><input type="file" accept="image/*" id="p-file" hidden>Choose photo</label>
-    <img id="p-img" alt="Your photo" hidden>
+    <div id="p-imgwrap" class="imgwrap" hidden><span><img id="p-img" alt="Your photo: tap the plane to zoom the photo check in on it"><div id="p-crop" hidden></div></span></div>
+    <p class="small" id="p-crop-msg" hidden></p>
+    <button type="button" id="p-recheck" class="ghost" hidden>Check the photo again with this crop</button>
     <div id="p-meta" hidden>
       <div class="row">
         <label class="field">When<input type="datetime-local" id="p-time" step="1"></label>
@@ -158,6 +160,6 @@ if (location.hostname.endsWith('github.io')) location.replace('https://sky-delta
   </div>
 </div>
 
-<script type="module" src="app.js?v=23"></script>
+<script type="module" src="app.js?v=24"></script>
 </body>
 </html>
