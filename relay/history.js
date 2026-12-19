@@ -13,6 +13,7 @@
 // Bit 24 of the first word marks a non-ICAO address (TIS-B etc.).
 
 const MAGIC = 0x0e7f7c9d;
+export const MAX_GAP_S = 600; // furthest a fix can be from the photo time and still count
 const KT = 0.514444, FT = 0.3048, R = 6371008.8;
 const rad = (d) => (d * Math.PI) / 180, deg = (r) => (r * 180) / Math.PI;
 
@@ -75,7 +76,8 @@ export function readHeatmap(buf, box, t0, t1) {
 
 /**
  * Where each aircraft was at time t: interpolated between the snapshots either side of t,
- * or projected from the nearest one (up to 90 s away) when there's only one side.
+ * or projected from the nearest one (up to MAX_GAP_S away) when there isn't a close pair. `dt` = seconds from the
+ * photo to that fix (+ = after).
  * Returns ADSBexchange-v2-style objects (like the live feeds) plus `seen_pos` = seconds from the nearest real fix.
  */
 export function positionsAt(points, calls, t, center, maxKm) {
@@ -89,7 +91,7 @@ export function positionsAt(points, calls, t, center, maxKm) {
     let track = null;
     const pair = before && after ? [before, after] : list.length > 1 ? (before ? list.slice(-2) : list.slice(0, 2)) : null;
     if (pair && dist(pair[0].lat, pair[0].lon, pair[1].lat, pair[1].lon) > 50) track = bearing(pair[0].lat, pair[0].lon, pair[1].lat, pair[1].lon);
-    let lat, lon, altFt, ground, gs, age;
+    let lat, lon, altFt, ground, gs, age, dt = 0;
     if (before && after && after.t - before.t <= 120000) {
       const k = (t - before.t) / (after.t - before.t);
       lat = before.lat + (after.lat - before.lat) * k;
@@ -99,12 +101,23 @@ export function positionsAt(points, calls, t, center, maxKm) {
       gs = before.gs ?? after.gs;
       age = Math.min(t - before.t, after.t - t) / 1000;
     } else {
+      // No fix either side within 2 min. In patchy coverage (e.g. Tenerife South) planes only show up a
+      // few thousand feet above the runway, so use the nearest fix up to 10 min away.
       const p = !before ? after : !after ? before : (t - before.t <= after.t - t ? before : after);
       age = Math.abs(t - p.t) / 1000;
-      if (age > 90) continue;
+      if (age > MAX_GAP_S) continue;
       ({ lat, lon, altFt, ground, gs } = p);
-      if (gs && track != null && !ground) { // project along track
-        const m = gs * KT * ((t - p.t) / 1000);
+      dt = (p.t - t) / 1000; // + = seen after the photo
+      // Fly it back (or on) along its track and climb/descent rate for up to 2 min, stopping where it would
+      // have reached the ground. Further than that the guess gets worse than the fix itself, so use the fix.
+      let secs = Math.abs(dt) <= 120 ? -dt : 0;
+      if (secs && pair && altFt != null && pair[1].altFt != null && pair[0].altFt != null && pair[1].t > pair[0].t) {
+        const rate = (pair[1].altFt - pair[0].altFt) / ((pair[1].t - pair[0].t) / 1000); // ft/s
+        const at = altFt + rate * secs;
+        if (at <= 0 && rate !== 0) { secs = -altFt / rate; altFt = 0; ground = true; } else altFt = Math.max(0, at);
+      }
+      if (gs && track != null && !p.ground && secs) { // project along track
+        const m = gs * KT * secs;
         const d = m / R, th = rad(track), p1 = rad(lat), l1 = rad(lon);
         const p2 = Math.asin(Math.sin(p1) * Math.cos(d) + Math.cos(p1) * Math.sin(d) * Math.cos(th));
         lon = deg(l1 + Math.atan2(Math.sin(th) * Math.sin(d) * Math.cos(p1), Math.cos(d) - Math.sin(p1) * Math.sin(p2)));
@@ -116,7 +129,7 @@ export function positionsAt(points, calls, t, center, maxKm) {
     out.push({
       hex: bare, flight: calls[bare] ?? undefined, lat, lon,
       alt_baro: ground ? 'ground' : altFt != null ? Math.round(altFt) : undefined,
-      gs: gs ?? undefined, track: track ?? undefined, seen_pos: Math.round(age), type: hex.startsWith('~') ? 'tisb_other' : 'adsb_icao',
+      gs: gs ?? undefined, track: track ?? undefined, seen_pos: Math.round(age), dt: Math.round(dt), type: hex.startsWith('~') ? 'tisb_other' : 'adsb_icao',
     });
   }
   return out;
@@ -129,7 +142,7 @@ export function boxAround(lat, lon, km) {
 
 /** Everything that was within km of (lat, lon) at time t (ms). fetchBuf(url) -> ArrayBuffer or null (missing file). */
 export async function historyAt(lat, lon, t, km, fetchBuf) {
-  const span = 120000;
+  const span = MAX_GAP_S * 1000 + 30000;
   const slots = slotsFor(t, span);
   const box = boxAround(lat, lon, km + 15);
   const bufs = await Promise.all(slots.map((s) => fetchBuf(heatmapUrl(s)).then((b) => ({ s, b }), (e) => ({ s, err: e.message }))));

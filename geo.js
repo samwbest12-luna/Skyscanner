@@ -99,6 +99,7 @@ export function parseFeed(json) {
       call: s(a.flight), op: s(a.ownOp), lat, lon, altFt: ground ? null : n(a.alt_geom) ?? n(a.alt_baro), ground,
       gs: n(a.gs), track: n(a.track) ?? n(a.true_heading), ageS: n(a.seen_pos) ?? n(a.seen) ?? 0,
       rate: n(a.baro_rate) ?? n(a.geom_rate), // ft/min
+      dt: n(a.dt), // history only: seconds from the photo to the nearest real fix (+ = after)
       src: s(a.type), // adsb_icao, mlat, tisb_..., adsr_... etc.
     }];
   });
@@ -192,12 +193,12 @@ export function boardNow(board, now, windowMin = 20) {
 /**
  * Rank aircraft for a photo taken afterwards. dir = the compass heading the camera faced (iPhones save it
  * in the photo), or null. With a heading: closest to that bearing wins, distance as a tie-break. Without:
- * closest to you wins. Planes on the ground go below airborne ones (spotters shoot the sky). confidence (0..1) on each = how clearly it beats the next one.
+ * closest to you wins. Parked and taxiing planes go below moving ones. confidence (0..1) on each = how clearly it beats the next one.
  */
 export function photoRank(sky, dir = null) {
   const list = sky.filter((s) => s.el > -1).map((s) => {
     const off = dir == null ? null : Math.abs(diff(s.az, dir));
-    const score = (off ?? 0) + (s.d / 1000) * (dir == null ? 1 : 0.3) + (s.ac.ground ? 15 : 0) + Math.min(10, (s.ac.histAgeS ?? s.ac.ageS ?? 0) / 10);
+    const score = (off ?? 0) + (s.d / 1000) * (dir == null ? 1 : 0.3) + (s.ac.ground && (s.ac.gs ?? 0) < 50 ? 15 : 0) + Math.min(20, (s.ac.histAgeS ?? s.ac.ageS ?? 0) / 30);
     return { ...s, off, score };
   }).sort((a, b) => a.score - b.score);
   list.forEach((c, i) => {
