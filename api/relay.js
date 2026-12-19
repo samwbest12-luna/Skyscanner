@@ -1,4 +1,4 @@
-// Vercel function entry for the Skyscanner relay. Logic lives in relay/core.js (shared with Cloudflare).
+// Vercel function entry for the Skyscanner relay. Logic lives in relay/core.js.
 // vercel.json rewrites /near, /aircraft/:id, /board and /test here.
 import { handle } from '../relay/core.js';
 
