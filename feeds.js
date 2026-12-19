@@ -1,8 +1,9 @@
-import { parseBoard, parseFeed, parseOpenSky } from './geo.js?v=12';
+import { parseBoard, parseFeed, parseOpenSky } from './geo.js?v=14';
 
-// The ADS-B feeds don't allow browser (CORS) requests, so the app talks to a small
-// Cloudflare Worker relay (relay/worker.js) that fetches adsb.fi, then airplanes.live,
-// then adsb.lol. With a free adsb.lol key the app first tries adsb.lol directly. The relay URL is entered once in the app and kept on the phone.
+// The ADS-B feeds don't allow browser (CORS) requests, so the app talks to a small relay on
+// Vercel (api/relay.js + relay/core.js) that asks every feed at once and merges whatever answers.
+// With a free adsb.lol key the app first tries adsb.lol directly. A ?relay=https://x.vercel.app
+// link (e.g. a preview deploy) overrides DEFAULT_RELAY on this phone.
 export const FEED_SITES = { 'adsb.fi': 'https://adsb.fi', 'airplanes.live': 'https://airplanes.live', 'adsb.lol': 'https://adsb.lol' };
 const DEFAULT_RELAY = 'https://sky-delta-gold.vercel.app';
 
@@ -12,7 +13,9 @@ function lsSet(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.remov
 export function lolKey() { return lsGet('lolkey') || ''; }
 export function setLolKey(k) { lsSet('lolkey', String(k || '').trim()); }
 
-export function relayUrl() { return (lsGet('relay') || DEFAULT_RELAY).replace(/\/+$/, ''); }
+const VERCEL = /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.vercel\.app$/i;
+// Anything stored that isn't a Vercel address (e.g. the old Cloudflare relay) is ignored.
+export function relayUrl() { const u = (lsGet('relay') || '').replace(/\/+$/, ''); return VERCEL.test(u) ? u : DEFAULT_RELAY; }
 export function setRelayUrl(u) {
   u = String(u || '').trim();
   if (u && !/^https?:\/\//i.test(u)) u = `https://${u}`;
@@ -50,19 +53,16 @@ export async function fetchNearby(lat, lon, nm = 25) {
       if (directWorks === null) directWorks = false;
     }
   }
-  // 2. Through the Cloudflare relay.
+  // 2. Through the relay.
   const base = relayUrl();
-  if (!base) throw new Error('No relay or key set up yet. Add them under My log');
   let r;
   try { r = await get(`${base}/near?lat=${la}&lon=${lo}&nm=${nm}${key ? `&key=${encodeURIComponent(key)}` : ''}`); }
-  catch (e) { throw new Error(e.name === 'AbortError' ? 'relay timed out' : 'relay unreachable (check the URL)'); }
+  catch (e) { throw new Error(e.name === 'AbortError' ? 'relay timed out' : 'relay unreachable'); }
   const body = await r.json().catch(() => ({}));
   summarise(`relay HTTP ${r.status}`, body);
-  const old = key && r.headers.get('X-Relay-Version') == null;
-  if (!r.ok) throw new Error((old ? 'Your Cloudflare relay is running the OLD script, so it ignores the key. Update it. ' : '') + (body.error || `relay HTTP ${r.status}`));
+  if (!r.ok) throw new Error(body.error || `relay HTTP ${r.status}`);
   const name = body.feed ?? 'ADS-B';
-  const version = Number(r.headers.get('X-Relay-Version') ?? 1);
-  return { list: parseFeed(body), feed: { name, site: FEED_SITES[name.split(' + ')[0]] ?? 'https://adsb.lol' }, feeds: body.feeds ?? null, relayVersion: version };
+  return { list: parseFeed(body), feed: { name, site: FEED_SITES[name.split(' + ')[0]] ?? 'https://adsb.lol' }, feeds: body.feeds ?? null };
 }
 
 /**
@@ -109,7 +109,6 @@ export async function lookup(regOrHex) {
 /** Airport arrivals/departures board via the relay (AeroDataBox). Cached on the phone for 45 min too. */
 export async function fetchBoard(icao, fresh = false) {
   const base = relayUrl();
-  if (!base) throw new Error('Set up the relay first (My log)');
   const ck = `board:${icao}`;
   if (!fresh) {
     try {
@@ -119,7 +118,7 @@ export async function fetchBoard(icao, fresh = false) {
   }
   const r = await get(`${base}/board?icao=${icao}${fresh ? '&fresh=1' : ''}`);
   const body = await r.json().catch(() => ({}));
-  if (r.status === 404 || (!r.ok && !body.error)) throw new Error('Your relay is out of date: update the script to get airport boards');
+  if (r.status === 404 || (!r.ok && !body.error)) throw new Error(`Airport board unavailable (relay HTTP ${r.status})`);
   if (!r.ok) throw new Error(body.error);
   try { localStorage.setItem(ck, JSON.stringify(body)); } catch {}
   return { ...body, list: parseBoard(body), cached: r.headers.get('X-Board-Cache') === 'hit' };

@@ -1,5 +1,4 @@
-// Skyscanner relay core, shared by the Cloudflare Worker (relay/worker.js) and the Vercel
-// function (api/relay.js). Browsers can't call the ADS-B feeds directly (no CORS), so the app
+// Skyscanner relay logic, run on Vercel by api/relay.js. Browsers can't call the ADS-B feeds directly (no CORS), so the app
 // asks this instead. It only answers the app's own site and a few fixed kinds of request, so it
 // isn't an open proxy.
 //
@@ -12,7 +11,7 @@ export const VERSION = '5';
 const ALLOWED_ORIGINS = ['https://samwbest12-luna.github.io'];
 const UA = { 'User-Agent': 'skyscanner-personal-relay', Accept: 'application/json' };
 
-// adsb.lol needs the free key (?key=). adsb.fi and airplanes.live refuse Cloudflare's IPs;
+// adsb.lol needs the free key (?key=). from Vercel adsb.lol works without it too. airplanes.live and adsb.one refuse cloud IPs;
 // OpenSky refuses most cloud hosts. All are tried; whichever answer get merged.
 const FEEDS = [
   ['adsb.lol', (la, lo, nm) => `https://api.adsb.lol/v2/point/${la}/${lo}/${nm}`],

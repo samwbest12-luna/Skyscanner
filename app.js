@@ -1,7 +1,7 @@
-import { boardNow, cameraDirection, diff, mergeTraffic, nearestAirport, normReg, rank, skyPositions, wrap } from './geo.js?v=12';
-import { loadAirports } from './airports.js?v=12';
-import { cachedReg, fetchBoard, fetchNearby, fetchOpenSky, fillReg, lastRaw, lolKey, lookup, relayUrl, setLolKey, setRelayUrl } from './feeds.js?v=12';
-import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen } from './store.js?v=12';
+import { boardNow, cameraDirection, diff, mergeTraffic, nearestAirport, normReg, rank, skyPositions, wrap } from './geo.js?v=14';
+import { loadAirports } from './airports.js?v=14';
+import { cachedReg, fetchBoard, fetchNearby, fetchOpenSky, fillReg, lastRaw, lolKey, lookup, setLolKey, setRelayUrl } from './feeds.js?v=14';
+import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen } from './store.js?v=14';
 {
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -97,7 +97,7 @@ async function poll() {
     const now = Date.now();
     const jobs = [fetchNearby(st.obs.lat, st.obs.lon, 25).then((r) => {
       Object.assign(src.relay, { list: r.list, at: Date.now() });
-      Object.assign(st, { feed: r.feed, feeds: r.feeds, relayVersion: r.relayVersion, feedErr: null });
+      Object.assign(st, { feed: r.feed, feeds: r.feeds, feedErr: null });
     }).catch((e) => { st.feedErr = e.message; })];
     if (!src.opensky.off && now >= src.opensky.next) {
       src.opensky.next = now + 30000;
@@ -168,7 +168,6 @@ function loop(t) {
     if (st.feeds) for (const [n, v] of Object.entries(st.feeds)) srcs.push(`${n} ${v.startsWith('ok') ? '✓' : '✗'}`);
     srcs.push(`OpenSky ${src.opensky.at && !src.opensky.err ? '✓' : src.opensky.off ? '✗ blocked' : src.opensky.err ? '✗' : '…'}`);
     bits.push(`<span class="small">${esc(srcs.join(' '))}</span>`);
-    if (st.relayVersion && st.relayVersion < 3) bits.push('<span class="warn">Update your Cloudflare relay script to use more feeds</span>');
   }
   if (st.fetchedAt && !st.liveCount && lastRaw.summary) bits.push(`<span class="warn">Debug: ${esc(lastRaw.summary)}</span>`);
   setStatus(bits.join(' · '));
@@ -435,25 +434,21 @@ $('export').addEventListener('click', async () => {
 
 // ---------- relay setting ----------
 // A link like ...?relay=https://x.vercel.app sets the relay in one tap (no typing on an iPad).
-// Only Vercel and Cloudflare Workers addresses are accepted.
+// Only Vercel addresses are accepted.
 {
   const q = new URLSearchParams(location.search).get('relay');
-  if (q && /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.(vercel\.app|workers\.dev)\/?$/i.test(q)) {
+  if (q && /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.vercel\.app\/?$/i.test(q)) {
     setRelayUrl(q);
     history.replaceState(null, '', location.pathname + location.hash);
   }
 }
-$('relay-url').value = relayUrl();
 $('lol-key').value = lolKey();
 $('airport').value = ls.get('airport') ?? '';
 $('relay-form').addEventListener('submit', async (e) => {
   e.preventDefault();
-  setRelayUrl($('relay-url').value);
   setLolKey($('lol-key').value);
   ls.set('airport', $('airport').value.trim().toUpperCase());
-  $('relay-url').value = relayUrl();
   const msg = $('relay-msg');
-  if (!relayUrl() && !lolKey()) { msg.textContent = 'Nothing set.'; return; }
   msg.textContent = `Testing at ${new Date().toLocaleTimeString()}…`;
   try {
     const { list, feed } = await fetchNearby(st.obs?.lat ?? 51.47, st.obs?.lon ?? -0.45, 25);
