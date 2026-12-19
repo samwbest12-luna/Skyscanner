@@ -1,4 +1,4 @@
-import { parseBoard, parseFeed } from './geo.js?v=22';
+import { parseBoard, parseFeed } from './geo.js?v=23';
 
 // The ADS-B feeds don't allow browser (CORS) requests, so the app talks to a small relay on
 // Vercel (api/relay.js + relay/core.js) that asks every feed at once and merges whatever answers.

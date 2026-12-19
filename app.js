@@ -1,16 +1,19 @@
-import { boardRank, cameraDirection, diff, dist, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=22';
-import { readExif } from './exif.js?v=22';
-import { photoImages, rerank, strengthOf } from './vision.js?v=22';
-import { loadAirports } from './airports.js?v=22';
-import { geekLines } from './facts.js?v=22';
-import { cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchAvio, fetchNearby, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=22';
-import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=22';
-import { account, signIn, signOut, sync, syncState } from './sync.js?v=22';
+import { boardRank, cameraDirection, diff, dist, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=23';
+import { readExif } from './exif.js?v=23';
+import { photoImages, rerank, strengthOf } from './vision.js?v=23';
+import { loadAirports } from './airports.js?v=23';
+import { geekLines } from './facts.js?v=23';
+import { cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchAvio, fetchNearby, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=23';
+import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=23';
+import { account, signIn, signOut, sync, syncState } from './sync.js?v=23';
 
 {
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const ls = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+// Remember the "hide planes on the ground" switch (on by default).
+$('hide-ground').checked = ls.get('hideGround') !== '0';
+$('hide-ground').addEventListener('change', (e) => ls.set('hideGround', e.target.checked ? '1' : '0'));
 const compass = (az) => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(wrap(az) / 45) % 8];
 
 // ---------- state ----------
@@ -152,7 +155,9 @@ function loop(t) {
   lastDraw = t;
   const useTilt = $('use-tilt').checked;
   if (st.obs && st.az != null && st.fetchedAt) {
-    const sky = skyPositions(st.obs, st.traffic, (Date.now() - st.fetchedAt) / 1000);
+    // Near an airport FR24 adds lots of parked/taxiing aircraft; by default they're left off the radar and the matching.
+    const shown = $('hide-ground').checked ? st.traffic.filter((a) => !a.ground) : st.traffic;
+    const sky = skyPositions(st.obs, shown, (Date.now() - st.fetchedAt) / 1000);
     st.sky = sky;
     st.ranked = rank(sky, st.az, useTilt ? st.el : null);
     const now = Date.now();
