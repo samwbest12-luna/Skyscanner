@@ -15,7 +15,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=12">
+<link rel="stylesheet" href="style.css?v=13">
 </head>
 <body>
 <header>
@@ -88,9 +88,9 @@
     </div>
     <form id="relay-form" class="settings">
       <h3>Flight data relay</h3>
-      <p class="small">The address of your Cloudflare relay, like <code>skyscanner-relay.yourname.workers.dev</code>.</p>
-      <input id="relay-url" inputmode="url" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="your-relay.workers.dev">
-      <p class="small">adsb.lol key: free, no signup. Get an Anonymous key at <a href="https://www.adsb.lol/mmb">adsb.lol/mmb</a> and paste it here. It lasts a month.</p>
+      <p class="small">Leave blank to use the built-in relay (<code>sky-delta-gold.vercel.app</code>). Only change it to use another, like a Cloudflare <code>*.workers.dev</code> one.</p>
+      <input id="relay-url" inputmode="url" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="blank = built-in Vercel relay">
+      <p class="small">adsb.lol key (optional with the built-in relay, needed with Cloudflare): free, no signup. Get an Anonymous key at <a href="https://www.adsb.lol/mmb">adsb.lol/mmb</a> and paste it here. It lasts a month.</p>
       <input id="lol-key" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="adsb.lol API key">
       <button>Save and test</button>
       <p class="small">Your airport (ICAO code, optional). Leave blank to use the nearest one automatically.</p>
@@ -108,6 +108,6 @@
   </div>
 </div>
 
-<script type="module" src="app.js?v=12"></script>
+<script type="module" src="app.js?v=13"></script>
 </body>
 </html>

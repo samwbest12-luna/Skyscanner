@@ -1,8 +1,9 @@
-import { parseBoard, parseFeed, parseOpenSky } from './geo.js?v=12';
+import { parseBoard, parseFeed, parseOpenSky } from './geo.js?v=13';
 
-// The ADS-B feeds don't allow browser (CORS) requests, so the app talks to a small
-// Cloudflare Worker relay (relay/worker.js) that fetches adsb.fi, then airplanes.live,
-// then adsb.lol. With a free adsb.lol key the app first tries adsb.lol directly. The relay URL is entered once in the app and kept on the phone.
+// The ADS-B feeds don't allow browser (CORS) requests, so the app talks to a small relay
+// (relay/core.js, hosted on Vercel by default, Cloudflare as a fallback) that asks every feed
+// at once and merges whatever answers. With a free adsb.lol key the app first tries adsb.lol
+// directly. A relay URL set under My log (kept on the phone) overrides DEFAULT_RELAY.
 export const FEED_SITES = { 'adsb.fi': 'https://adsb.fi', 'airplanes.live': 'https://airplanes.live', 'adsb.lol': 'https://adsb.lol' };
 const DEFAULT_RELAY = 'https://sky-delta-gold.vercel.app';
 
@@ -50,7 +51,7 @@ export async function fetchNearby(lat, lon, nm = 25) {
       if (directWorks === null) directWorks = false;
     }
   }
-  // 2. Through the Cloudflare relay.
+  // 2. Through the relay.
   const base = relayUrl();
   if (!base) throw new Error('No relay or key set up yet. Add them under My log');
   let r;
@@ -59,7 +60,7 @@ export async function fetchNearby(lat, lon, nm = 25) {
   const body = await r.json().catch(() => ({}));
   summarise(`relay HTTP ${r.status}`, body);
   const old = key && r.headers.get('X-Relay-Version') == null;
-  if (!r.ok) throw new Error((old ? 'Your Cloudflare relay is running the OLD script, so it ignores the key. Update it. ' : '') + (body.error || `relay HTTP ${r.status}`));
+  if (!r.ok) throw new Error((old ? 'Your relay is running the OLD script, so it ignores the key. Update it. ' : '') + (body.error || `relay HTTP ${r.status}`));
   const name = body.feed ?? 'ADS-B';
   const version = Number(r.headers.get('X-Relay-Version') ?? 1);
   return { list: parseFeed(body), feed: { name, site: FEED_SITES[name.split(' + ')[0]] ?? 'https://adsb.lol' }, feeds: body.feeds ?? null, relayVersion: version };

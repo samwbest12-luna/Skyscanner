@@ -1,7 +1,7 @@
-import { boardNow, cameraDirection, diff, mergeTraffic, nearestAirport, normReg, rank, skyPositions, wrap } from './geo.js?v=12';
-import { loadAirports } from './airports.js?v=12';
-import { cachedReg, fetchBoard, fetchNearby, fetchOpenSky, fillReg, lastRaw, lolKey, lookup, relayUrl, setLolKey, setRelayUrl } from './feeds.js?v=12';
-import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen } from './store.js?v=12';
+import { boardNow, cameraDirection, diff, mergeTraffic, nearestAirport, normReg, rank, skyPositions, wrap } from './geo.js?v=13';
+import { loadAirports } from './airports.js?v=13';
+import { cachedReg, fetchBoard, fetchNearby, fetchOpenSky, fillReg, lastRaw, lolKey, lookup, relayUrl, setLolKey, setRelayUrl } from './feeds.js?v=13';
+import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen } from './store.js?v=13';
 {
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -168,7 +168,7 @@ function loop(t) {
     if (st.feeds) for (const [n, v] of Object.entries(st.feeds)) srcs.push(`${n} ${v.startsWith('ok') ? '✓' : '✗'}`);
     srcs.push(`OpenSky ${src.opensky.at && !src.opensky.err ? '✓' : src.opensky.off ? '✗ blocked' : src.opensky.err ? '✗' : '…'}`);
     bits.push(`<span class="small">${esc(srcs.join(' '))}</span>`);
-    if (st.relayVersion && st.relayVersion < 3) bits.push('<span class="warn">Update your Cloudflare relay script to use more feeds</span>');
+    if (st.relayVersion && st.relayVersion < 3) bits.push('<span class="warn">Your relay is running an old script: update it to use more feeds</span>');
   }
   if (st.fetchedAt && !st.liveCount && lastRaw.summary) bits.push(`<span class="warn">Debug: ${esc(lastRaw.summary)}</span>`);
   setStatus(bits.join(' · '));
