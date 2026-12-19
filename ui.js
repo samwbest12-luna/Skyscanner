@@ -1,6 +1,6 @@
 // Game screens: rank insignia, the HUD, missions/career, league table, hangar stats and the catch reward card.
 // Render functions return HTML strings; everything that came from a user or a feed goes through esc().
-import { RANKS, TIER_NAMES } from './game.js?v=26';
+import { RANKS, TIER_NAMES } from './game.js?v=27';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const n = (x) => Number(x ?? 0).toLocaleString('en-GB');
@@ -19,7 +19,7 @@ export function insignia(i, size = 36) {
   let body = '';
   if (!officer) {
     const chev = [0, 0, 2, 3, 3, 0][i];
-    if (i === 0) body = '<text x="20" y="34" font-size="9" font-weight="800" text-anchor="middle" fill="#9fb6d9" font-family="Barlow Condensed,sans-serif">RAFAC</text>';
+    if (i === 0) body = '<text x="20" y="34" font-size="12" font-weight="800" text-anchor="middle" fill="#cfe0ff" font-family="Barlow Condensed,sans-serif">RAFAC</text>';
     // Leading Cadet: a classification badge (propeller), not NCO stripes.
     if (i === 1) body = '<g transform="translate(20 27)" fill="#cfe0ff"><ellipse rx="3" ry="9"/><ellipse rx="9" ry="3"/><circle r="2.5" fill="#0d1d3b"/></g>';
     // RAF chevrons point down (a V), stacked below any crown.

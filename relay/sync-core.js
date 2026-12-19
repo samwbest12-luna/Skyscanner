@@ -166,6 +166,44 @@ export function core({ sql, authUrl, fetch }) {
         return json({ user }, 200, { 'Set-Cookie': sessionCookie(token, 60 * 60 * 24 * 30) });
       }
 
+      // ----- forgotten password: Neon Auth emails a link that lands back on /?reset=1&token=... -----
+      if (route === 'forgot-password') {
+        if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
+        const b = await req.json().catch(() => ({}));
+        const email = String(b.email || '').trim().toLowerCase();
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ error: 'That doesn\'t look like an email address.' }, 400);
+        const redirectTo = `${authOrigin}/?reset=1`;
+        let r = await authFetch('request-password-reset', { origin: authOrigin, body: { email, redirectTo } });
+        if (r.status === 404) r = await authFetch('forget-password', { origin: authOrigin, body: { email, redirectTo } }); // older Better Auth
+        if (r.status === 429) return json({ error: 'Too many reset emails. Wait a few minutes and try again.' }, 429);
+        if (r.status >= 500) return json({ error: `Neon Auth couldn't send the email (HTTP ${r.status}). Try again shortly.` }, 502);
+        // Same answer whether or not the account exists, so nobody can fish for emails.
+        return json({ ok: true });
+      }
+      if (route === 'reset-password') {
+        if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
+        const b = await req.json().catch(() => ({}));
+        const resetToken = String(b.token || ''), password = String(b.password || ''), email = String(b.email || '').trim().toLowerCase();
+        if (!resetToken) return json({ error: 'The reset link is missing its token. Ask for a new email.' }, 400);
+        if (password.length < 8) return json({ error: 'Use at least 8 characters.' }, 400);
+        const r = await authFetch('reset-password', { origin: authOrigin, body: { newPassword: password, token: resetToken } });
+        const out = await r.json().catch(() => ({}));
+        if (!r.ok) {
+          const bad = /INVALID_TOKEN|invalid token|expired/i.test(`${out.code} ${out.message}`);
+          return json({ error: bad ? 'That reset link has expired or was already used. Ask for a new one.' : (out.message || `Reset failed (HTTP ${r.status})`) }, r.status >= 500 ? 502 : 400);
+        }
+        if (!email) return json({ ok: true, signedIn: false });
+        // Sign straight back in with the new password when we know the email.
+        const s = await authFetch('sign-in/email', { origin: authOrigin, body: { email, password } });
+        const so = await s.json().catch(() => ({}));
+        const tok = s.ok && sessionTokenFrom(s.headers);
+        if (!tok) return json({ ok: true, signedIn: false });
+        const user = publicUser(so.user);
+        sessions.set(tok, { user, until: Date.now() + 60_000 });
+        await joined(user.id).catch(() => {});
+        return json({ ok: true, signedIn: true, user }, 200, { 'Set-Cookie': sessionCookie(tok, 60 * 60 * 24 * 30) });
+      }
+
       const token = cookieValue(req, OUR_COOKIE) || (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
       const user = await userFor(token, authOrigin);
       if (!user) return json({ error: 'Not signed in (or the session expired). Sign in again.' }, 401, token ? { 'Set-Cookie': sessionCookie('', 0) } : {});
