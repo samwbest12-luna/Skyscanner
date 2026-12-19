@@ -82,3 +82,11 @@ test('every mission has a readable description and rising tiers', () => {
   }
   assert.ok(MISSIONS.length >= 40);
 });
+
+test('catches logged without a photo match earn nothing and count for nothing', () => {
+  const t = Date.UTC(2026, 11, 19, 12);
+  const g = computeGame([C('G-EUPT', 'A319', t, { verified: false }), C('G-EUPU', 'A319', t + 1000, { verified: true })], { now: t });
+  assert.equal(g.catches, 1);
+  assert.equal(g.stats.airframes, 1);
+  assert.equal(g.per.get(`G-EUPT-${t}`), undefined);
+});

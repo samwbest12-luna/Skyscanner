@@ -723,8 +723,12 @@ async function choose(ac, c, method, extra = null, flight = null) {
   st.chosen.seen = details?.reg && details.reg !== ac.reg ? await timesSeen(details.reg).catch(() => 0) : seen;
   renderConfirm();
 }
+// Only a photo the photo check matched to this plane (camera roll flow) counts for XP; radar picks and typed regs
+// go in the logbook without points.
+const confirmVerified = () => !!(st.chosen?.extra && /photo check/.test(st.chosen.extra.matchSource ?? ''));
 function renderConfirm() {
   const { ac, c, details, seen } = st.chosen;
+  $('c-save').textContent = confirmVerified() ? 'Claim catch' : 'Log it (no XP: needs a photo match)';
   $('c-reg').textContent = details?.reg ?? label(ac);
   const nw = $('c-new');
   nw.className = seen === 0 ? 'new' : '';
@@ -768,6 +772,7 @@ $('c-save').addEventListener('click', async () => {
       distKm: c ? +(c.d / 1000).toFixed(1) : null, altFt: c?.altFt ?? ac.altFt ?? null, photo: st.photo ?? null,
       notes: $('c-notes').value.trim() || null, method: extra ? 'photo' : method,
       ...(extra ? { matchSource: extra.matchSource, matchConfidence: extra.matchConfidence ?? null, savedAt: new Date().toISOString() } : {}),
+      verified: confirmVerified(),
     });
     if (extra) resetPhoto();
     st.chosen = null;
@@ -792,7 +797,7 @@ async function renderLog() {
     const when = new Date(s.seenAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
     return `<li><button data-id="${s.id}" data-reg="${esc(s.reg)}">${img}<span class="txt"><span class="r">${esc(s.reg)}</span>` +
       `<span class="sub">${esc([s.desc ?? s.type, s.operator, s.call].filter(Boolean).join(' · '))}</span>` +
-      `<span class="sub">${esc(when)}${s.notes ? ` · ${esc(s.notes)}` : ''}</span></span></button></li>`;
+      `<span class="sub">${esc(when)}${s.verified === false ? ' · <b class="noxp">no XP</b>' : ''}${s.notes ? ` · ${esc(s.notes)}` : ''}</span></span></button></li>`;
   }).join('');
 }
 // Tap a log entry to delete it (with confirmation sheet).
@@ -1081,7 +1086,7 @@ async function startLock(blob, snap) {
   location.hash = '#lock'; route();
   $('l-img').src = URL.createObjectURL(blob);
   $('l-scan').hidden = false;
-  $('l-steps').innerHTML = ''; $('l-top').innerHTML = ''; $('l-others').innerHTML = ''; $('l-others-h').hidden = true; $('l-claim').hidden = true;
+  $('l-steps').innerHTML = ''; $('l-top').innerHTML = ''; $('l-others').innerHTML = ''; $('l-others-h').hidden = true; $('l-claim').hidden = true; $('l-why').hidden = true; $('l-log').hidden = true;
   const imgsP = photoImages(blob).catch(() => null);
 
   // 1. Radar: what was where you aimed when you pressed the button.
@@ -1125,7 +1130,7 @@ async function startLock(blob, snap) {
   // 3. Photo AI: livery, type, maybe the registration itself.
   const updV = step('🧠', 'Photo AI: reading the livery and type…');
   const imgs = await imgsP;
-  if (!imgs) { updV('Photo AI: couldn\'t read the picture', 'warn'); return finishLock(shot); }
+  if (!imgs) { shot.visionErr = 'couldn\'t read the picture'; shot.visionDone = true; updV('Photo AI: couldn\'t read the picture', 'warn'); return finishLock(shot); }
   const gc = shot.cands.map((c, i) => {
     c.vid = `c${i}`;
     const where = c.kind === 'board' ? (c.flight.dir === 'arr' ? 'arriving (landing)' : 'departing (taking off)') : c.ac.ground ? 'on the ground' : c.c?.altFt != null ? `about ${n0(Math.round(c.c.altFt / 500) * 500)} ft, ${(c.d / 1000).toFixed(0)} km away` : '';
@@ -1161,7 +1166,8 @@ async function startLock(blob, snap) {
         else more('Closer look: no clearer', '');
       }).catch(() => more('Closer look: model busy', ''));
     }
-  } catch (e) { updV(`Photo AI unavailable: ${esc(e.message)}`, 'warn'); }
+  } catch (e) { shot.visionErr = e.message; updV(`Photo AI unavailable: ${esc(e.message)}`, 'warn'); }
+  shot.visionDone = true;
   finishLock(shot);
 }
 function finishLock(shot) {
@@ -1213,7 +1219,7 @@ function renderLock(shot) {
   const top = shot.pick ?? shot.cands[0];
   if (!top) {
     $('l-top').innerHTML = '<div class="card"><b>No candidates yet.</b><p class="small">If you can read the registration, type it below. Otherwise try the radar or the airport board.</p></div>';
-    $('l-claim').hidden = true; return;
+    $('l-claim').hidden = true; $('l-why').hidden = true; $('l-log').hidden = true; return;
   }
   const pct = Math.round(top.conf * 100);
   const a = top.ac;
@@ -1224,8 +1230,13 @@ function renderLock(shot) {
     `<span id="l-ref" class="lc-ref"></span>` +
     `<div class="chips">${evidence(shot, top).map((e) => `<span class="chip">${esc(e)}</span>`).join('')}</div></div>`;
   if (a.reg) refPhoto(a.reg).then((r) => { if (r && (shot.pick ?? shot.cands[0]) === top && $('l-ref')) $('l-ref').innerHTML = `<img src="${esc(r.thumb)}" alt="Reference photo of ${esc(a.reg)}"><span class="credit">${esc(r.by)} / planespotters.net</span>`; });
+  const gate = claimGate(shot, top);
   $('l-claim').hidden = false;
-  $('l-claim').textContent = `Claim ${label(a)}`;
+  $('l-claim').disabled = !gate.ok;
+  $('l-claim').textContent = gate.ok ? `Claim ${label(a)}` : gate.wait ? 'Checking the photo…' : 'Can\'t claim yet';
+  $('l-why').hidden = gate.ok || !gate.why;
+  $('l-why').textContent = gate.why ?? '';
+  $('l-log').hidden = gate.ok || gate.wait;
   const others = shot.cands.filter((c) => c !== top);
   $('l-others-h').hidden = !others.length;
   $('l-others').innerHTML = others.map((c) => `<li><button data-i="${shot.cands.indexOf(c)}"><span class="txt"><span class="r">${esc(label(c.ac))} <span class="conf">${Math.round(c.conf * 100)}%</span></span>` +
@@ -1252,17 +1263,36 @@ $('l-manual').addEventListener('submit', (e) => {
   scoreShot(shot); renderLock(shot);
 });
 $('l-discard').addEventListener('click', () => { st.shot = null; location.hash = '#catch'; });
-$('l-claim').addEventListener('click', async () => {
+// To claim (and score), the photo has to back the plane up: a registration read off it, or a photo match of at
+// least 60% for that plane, with the overall lock at 50% or more. Otherwise it can only go in the logbook, no XP.
+const CLAIM_PHOTO = 0.6, CLAIM_LOCK = 0.5;
+function photoScore(shot, c) {
+  if (!shot.v) return null;
+  if (c.vid && shot.vscores[c.vid] != null) return shot.vscores[c.vid];
+  return localScores(shot.v, [{ id: 'x', airline: c.ac.op ?? '', model: c.ac.desc ?? c.ac.type ?? c.flight?.model ?? '', reg: c.ac.reg ?? '' }]).x;
+}
+function claimGate(shot, c) {
+  if (c.regHit) return { ok: true };
+  if (!shot.v) return shot.visionDone ? { ok: false, why: `The photo AI couldn't check this shot${shot.visionErr ? ` (${shot.visionErr})` : ''}, so it can't be claimed. You can still log it without XP.` } : { ok: false, wait: true };
+  const s = photoScore(shot, c);
+  if (s == null || s < CLAIM_PHOTO) return { ok: false, why: `Photo match ${Math.round((s ?? 0) * 100)}%: you need ${CLAIM_PHOTO * 100}% to claim. Get a clearer shot of the livery, or pick the plane that's actually in the photo.` };
+  if (!c.typed && c.conf < CLAIM_LOCK) return { ok: false, why: `Lock only ${Math.round(c.conf * 100)}%: you need ${CLAIM_LOCK * 100}%. Aim straight at the plane and shoot again.` };
+  return { ok: true };
+}
+$('l-log').addEventListener('click', () => claimShot(false));
+$('l-claim').addEventListener('click', () => claimShot(true));
+async function claimShot(verified) {
   const shot = st.shot;
   const c = shot && (shot.pick ?? shot.cands[0]);
   if (!c) return;
-  const btn = $('l-claim');
+  if (verified && !claimGate(shot, c).ok) return;
+  const btn = verified ? $('l-claim') : $('l-log');
   btn.disabled = true; btn.textContent = 'Checking the registration…';
   try {
     const details = await lookup(c.ac.reg || c.ac.hex).catch(() => null);
     const reg = details?.reg ?? c.ac.reg;
     if (!reg) { toast('No registration known for that one. Type it in if you can read it.'); return; }
-    const v = shot.v, s = c.vid ? shot.vscores[c.vid] : undefined;
+    const v = shot.v, s = photoScore(shot, c) ?? undefined;
     const sources = c.regHit ? 'reg read' : c.typed ? 'typed reg' : [c.kind === 'radar' && 'live radar', c.kind === 'board' && 'airport board', v && s != null && 'photo AI'].filter(Boolean).join(' + ');
     const rec = {
       reg, type: c.ac.type ?? details?.icao ?? null, desc: details?.type ?? c.ac.desc ?? c.flight?.model ?? null, maker: details?.maker ?? null,
@@ -1270,16 +1300,23 @@ $('l-claim').addEventListener('click', async () => {
       seenAt: new Date(shot.snap.t).toISOString(), lat: shot.snap.obs?.lat ?? null, lon: shot.snap.obs?.lon ?? null,
       distKm: c.d != null ? +(c.d / 1000).toFixed(1) : null, altFt: c.c?.altFt ?? c.ac.altFt ?? null, photo: await shot.small, notes: null,
       method: 'camera', matchSource: sources || 'chosen by you', matchConfidence: c.typed ? 1 : +c.conf.toFixed(2), savedAt: new Date().toISOString(),
+      verified, photoMatch: s != null ? +s.toFixed(2) : null,
       ...(v?.specialLivery && (s == null || s >= 0.5) ? { specialLivery: true, liveryNote: v.liveryNote || null } : {}),
     };
     await saveCatch(rec);
     st.shot = null;
   } catch (e) { toast(`Save failed: ${esc(e.message)}`); }
   finally { btn.disabled = false; if (st.shot) renderLock(st.shot); }
-});
+}
 
 // ---------- saving a catch: score before and after, then the reward card ----------
 async function saveCatch(rec) {
+  if (rec.verified === false) {
+    await addSighting(rec);
+    toast(`📒 ${esc(rec.reg)} is in your logbook. No XP: it needs a photo match to count.`, 5000);
+    location.hash = '#catch'; route();
+    return;
+  }
   const before = computeGame(await allSightings());
   const id = await addSighting(rec);
   const list = await allSightings();

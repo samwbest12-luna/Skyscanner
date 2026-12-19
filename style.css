@@ -281,3 +281,6 @@ header.hud{display:flex;align-items:center;gap:8px}
 .gate-cs label{font-size:14px;color:var(--ink)}
 .gate-cs input{text-align:center;font:800 22px 'Barlow Condensed',sans-serif}
 .gate-cs .small{color:var(--accent)}
+.gate-why{color:var(--accent);text-align:center}
+button.claim:disabled{background:#3a3f4a;color:#9aa3b5;opacity:1}
+.noxp{color:var(--accent);font-weight:600}

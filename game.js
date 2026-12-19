@@ -216,7 +216,9 @@ export function sortiesFor(dayStr) {
  * distKm, altFt, matchConfidence, method, specialLivery, photo/hasPhoto, uid). Deleted ones must be left out.
  */
 export function computeGame(catches, { now = Date.now() } = {}) {
-  const list = catches.filter((c) => c && c.reg && c.seenAt && !c.deleted)
+  // verified === false: logged without a photo match, so it's in the logbook but earns nothing (older catches,
+  // from before the photo rule, have no flag and still count).
+  const list = catches.filter((c) => c && c.reg && c.seenAt && !c.deleted && c.verified !== false)
     .map((c) => ({ ...c, t: Date.parse(c.seenAt), hasPhoto: !!(c.photo || c.hasPhoto) }))
     .filter((c) => Number.isFinite(c.t))
     .sort((a, b) => a.t - b.t || String(a.savedAt ?? '').localeCompare(String(b.savedAt ?? '')) || String(a.uid ?? '').localeCompare(String(b.uid ?? '')));
