@@ -28,11 +28,12 @@ const st = {
 };
 
 // ---------- routing ----------
-const VIEWS = ['catch', 'spot', 'photo', 'lock', 'confirm', 'missions', 'league', 'log'];
+const VIEWS = ['catch', 'spot', 'photo', 'lock', 'confirm', 'missions', 'league', 'log', 'settings'];
 let current = null;
 function show(view) {
   for (const v of VIEWS) $(`view-${v}`).hidden = v !== view;
-  const tab = { spot: 'catch', photo: 'catch', lock: 'catch', confirm: 'catch' }[view] ?? view;
+  const tab = { spot: 'catch', photo: 'catch', lock: 'catch', confirm: 'catch', settings: null }[view] ?? view;
+  $('gear').classList.toggle('on', view === 'settings');
   for (const t of ['catch', 'missions', 'league', 'log']) $(`nav-${t}`).classList.toggle('on', t === tab);
   document.body.classList.toggle('camera-mode', view === 'catch');
   const prev = current;
@@ -40,7 +41,8 @@ function show(view) {
   if (view !== 'catch' && prev === 'catch') pauseCamera();
   if (view === 'catch') resumeCamera();
   if (view === 'spot') $('start').hidden = st.started;
-  if (view === 'log') { $('acct-slot').insertAdjacentElement('afterend', $('acct')); renderLog(); renderHangar(); }
+  if (view === 'log') { renderLog(); renderHangar(); }
+  if (view === 'settings') { $('acct-slot').insertAdjacentElement('afterend', $('acct')); $('set-cs').value = ls.get('callsign') ?? ''; $('set-cs-msg').textContent = ''; }
   if (view === 'missions') renderMissions();
   if (view === 'league') renderLeague();
   if (view !== prev) scrollTo(0, 0);
@@ -50,6 +52,7 @@ function route() {
   if (h === '#log') return show('log');
   if (h === '#missions') return show('missions');
   if (h === '#league') return show('league');
+  if (h === '#settings') return show('settings');
   if (st.chosen) return show('confirm');
   if (h === '#lock' && st.shot) return show('lock');
   if (h === '#photo') return show('photo');
@@ -921,7 +924,28 @@ function resumeCamera() {
   if (!st.started) $('cam-gate').hidden = false;
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && current === 'catch' && st.started && !cameraOn()) openCam(); });
+// Callsign first, so nobody ends up on the league as "Cadet 3F2A".
+const CALLSIGN = /^[A-Za-z0-9][A-Za-z0-9 ._-]{1,18}[A-Za-z0-9.]$/;
+const csOk = (v) => CALLSIGN.test(v.trim().replace(/\s+/g, ' '));
+function gateCallsign() { $('gate-cs-form').hidden = !!ls.get('callsign'); }
+$('gate-cs-form').addEventListener('submit', (e) => { e.preventDefault(); $('cam-go').click(); });
+/** Save a callsign here and, when signed in, on the league. Returns an error message or null. */
+async function saveCallsign(v) {
+  const cs = v.trim().replace(/\s+/g, ' ');
+  if (!csOk(cs)) return '3 to 20 letters or numbers (spaces, dots, dashes and underscores allowed in the middle).';
+  if (account()) {
+    try { await setCallsign(cs); } catch (e) { return e.message; }
+  }
+  ls.set('callsign', cs);
+  refreshGame();
+  return null;
+}
 $('cam-go').addEventListener('click', async () => {
+  if (!$('gate-cs-form').hidden) {
+    const err = await saveCallsign($('gate-cs').value);
+    if (err) { $('gate-cs-msg').textContent = err; $('gate-cs').focus(); return; }
+    $('gate-cs-form').hidden = true;
+  }
   initAudio();
   $('cam-go').disabled = true; $('cam-go').textContent = 'Scrambling…';
   await startSensors();
@@ -1314,11 +1338,8 @@ async function renderLeague(fresh = false) {
   $('lg-acct').innerHTML = '';
   $('lg-msg').textContent = 'Loading the table…';
   try {
-    if (!ls.get('callsign')) {
-      const p = await getProfile();
-      if (p.callsign) ls.set('callsign', p.callsign);
-      else { $('lg-callsign').hidden = false; if (!$('lg-cs').value) $('lg-cs').placeholder = `e.g. ${p.suggested}`; }
-    }
+    await reconcileCallsign();
+    if (!ls.get('callsign')) { $('lg-callsign').hidden = false; }
     await sync().catch(() => {});
     const { rows, at } = await fetchLeague(fresh);
     lgRows = rows;
@@ -1340,16 +1361,41 @@ $('lg-cs-form').addEventListener('submit', async (e) => {
   const cs = $('lg-cs').value.trim();
   $('lg-cs-msg').textContent = 'Saving…';
   try {
-    const r = await setCallsign(cs);
-    ls.set('callsign', r.callsign);
+    const err = await saveCallsign(cs);
+    if (err) throw new Error(err);
     $('lg-cs-msg').textContent = ''; $('lg-callsign').hidden = true;
     refreshGame(); renderLeague(true);
   } catch (err) { $('lg-cs-msg').textContent = `❌ ${err.message}`; }
 });
+// After sign-in: the league's callsign wins if there is one, else the one picked on this phone goes up.
+let reconciled = null;
+async function reconcileCallsign() {
+  if (!account() || reconciled === account().email) return;
+  try {
+    const p = await getProfile();
+    const mine = ls.get('callsign');
+    if (p.callsign) ls.set('callsign', p.callsign);
+    else if (mine) {
+      try { await setCallsign(mine); }
+      catch (e) { ls.set('callsign', ''); toast(`Callsign "${esc(mine)}" is taken. Pick another in Settings.`, 6000); }
+    }
+    reconciled = account().email;
+    gateCallsign();
+    refreshGame();
+  } catch {}
+}
+$('set-cs-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('set-cs-msg').textContent = 'Saving…';
+  const err = await saveCallsign($('set-cs').value);
+  $('set-cs-msg').textContent = err ? `❌ ${err}` : '✅ Saved';
+  if (!err) gateCallsign();
+});
 addEventListener('sync-state', () => {
   const a = account()?.email ?? null;
+  if (a) reconcileCallsign();
   if (a !== lgAcct && current === 'league') renderLeague(true);
-  if (!a) ls.set('callsign', '');
+  if (!a) reconciled = null;
 });
 
 // ---------- boot ----------
@@ -1358,6 +1404,7 @@ if (ls.get('started') && typeof DeviceOrientationEvent?.requestPermission !== 'f
   // Not iOS: no tap needed for motion access, so go straight to the camera.
   startSensors().then(() => { if (current === 'catch') openCam(); });
 }
+gateCallsign();
 refreshGame();
 route();
 }

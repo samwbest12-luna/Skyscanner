@@ -274,3 +274,10 @@ button.claim{background:var(--accent);font:800 22px 'Barlow Condensed',sans-seri
 .toast.out{opacity:0;transition:opacity .4s}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.xplines li{opacity:1}}
 .league .tag{font-size:11px;font-weight:800;letter-spacing:1px;text-transform:uppercase;background:var(--accent);color:#04122a;border-radius:6px;padding:1px 6px;vertical-align:middle}
+header.hud{display:flex;align-items:center;gap:8px}
+.gear{flex:none;font-size:22px;text-decoration:none;width:40px;height:40px;display:flex;align-items:center;justify-content:center;border-radius:12px;filter:grayscale(1);opacity:.75}
+.gear.on{background:var(--panel);filter:none;opacity:1}
+.gate-cs{display:flex;flex-direction:column;gap:6px;width:100%;max-width:320px;text-align:left}
+.gate-cs label{font-size:14px;color:var(--ink)}
+.gate-cs input{text-align:center;font:800 22px 'Barlow Condensed',sans-serif}
+.gate-cs .small{color:var(--accent)}
