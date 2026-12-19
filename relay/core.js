@@ -6,8 +6,13 @@
 //   /near?lat=..&lon=..&nm=25&key=..  all feeds at once, merged by aircraft
 //   /aircraft/REG-or-HEX              adsbdb.com details
 //   /board?icao=EGLL                  AeroDataBox arrivals+departures (needs RAPIDAPI_KEY secret)
+//   /board?icao=EGLL&t=MS&tz=MIN      the same board around a past time (t = UTC ms, tz = airport's UTC offset in minutes)
+//   /history?lat=..&lon=..&t=MS&km=40 every aircraft adsb.fi saw near there at that time (see relay/history.js)
+//   /photo?reg=G-EUPT                 a reference photo of that airframe from planespotters.net
 //   /test?lat=..&lon=..&key=..        HTML page: which feeds answer from this host
-export const VERSION = '5';
+import { heatmapUrl, historyAt } from './history.js';
+
+export const VERSION = '6';
 const ALLOWED_ORIGINS = ['https://sky-delta-gold.vercel.app'];
 const UA = { 'User-Agent': 'skyscanner-personal-relay', Accept: 'application/json' };
 
@@ -124,11 +129,26 @@ export async function handle(req, env = {}, opts = {}) {
     const icao = (url.searchParams.get('icao') || '').toUpperCase();
     if (!/^[A-Z]{4}$/.test(icao)) return json({ error: 'bad airport code' }, 400);
     if (!env.RAPIDAPI_KEY) return json({ error: 'RAPIDAPI_KEY secret not set on the relay' }, 501);
-    const ck = `board:${icao}`;
+    // With ?t= (a photo's time): 1 h either side of it. Within the last day that's relative to now; older than
+    // that AeroDataBox wants the airport's local times, so the phone sends the UTC offset (tz, minutes).
+    const t = num('t'), tz = url.searchParams.get('tz') != null ? num('tz') : null;
+    const flags = 'direction=Both&withLeg=false&withCancelled=false&withCodeshared=false&withCargo=true&withPrivate=true&withLocation=false';
+    let path, ck = `board:${icao}`;
+    if (url.searchParams.get('t') != null) {
+      if (!Number.isFinite(t) || t > Date.now() + 864e5 || t < Date.now() - 366 * 864e5) return json({ error: 'bad time' }, 400);
+      const fromMin = Math.round((t - Date.now()) / 60000) - 60;
+      if (fromMin >= -1440) {
+        path = `${icao}?offsetMinutes=${fromMin}&durationMinutes=120&${flags}`;
+      } else {
+        if (!Number.isFinite(tz) || Math.abs(tz) > 840) return json({ error: 'need the airport\'s UTC offset (tz) for a time over a day ago' }, 400);
+        const loc = (ms) => new Date(ms + tz * 60000).toISOString().slice(0, 16);
+        path = `${icao}/${loc(t - 3600000)}/${loc(t + 3600000)}?${flags}`;
+      }
+      ck = `board:${icao}:${Math.round(t / 600000)}`;
+    } else path = `${icao}?offsetMinutes=-120&durationMinutes=720&${flags}`;
     const hit = url.searchParams.get('fresh') === '1' ? null : await opts.cache?.get(ck);
     if (hit) return new Response(hit, { headers: { ...cors, 'Content-Type': 'application/json', 'X-Board-Cache': 'hit' } });
-    const q = 'offsetMinutes=-120&durationMinutes=720&direction=Both&withLeg=false&withCancelled=false&withCodeshared=false&withCargo=true&withPrivate=true&withLocation=false';
-    const r = await fetch(`https://aerodatabox.p.rapidapi.com/flights/airports/icao/${icao}?${q}`, {
+    const r = await fetch(`https://aerodatabox.p.rapidapi.com/flights/airports/icao/${path}`, {
       headers: { 'X-RapidAPI-Key': env.RAPIDAPI_KEY, 'X-RapidAPI-Host': 'aerodatabox.p.rapidapi.com' },
     });
     const text = await r.text();
@@ -138,9 +158,49 @@ export async function handle(req, env = {}, opts = {}) {
     const units = {};
     for (const [k, v] of r.headers) if (k.startsWith('x-ratelimit')) units[k] = v;
     const body = JSON.stringify({ icao, fetchedAt: Date.now(), units, arrivals: data.arrivals ?? [], departures: data.departures ?? [] });
-    const p = opts.cache?.put(ck, body, 2700);
+    const p = opts.cache?.put(ck, body, url.searchParams.get('t') != null ? 86400 : 2700);
     if (p) opts.waitUntil ? opts.waitUntil(p) : await p;
     return new Response(body, { headers: { ...cors, 'Content-Type': 'application/json', 'X-Board-Cache': 'miss' } });
+  }
+
+  if (route === 'history') {
+    const la = num('lat'), lo = num('lon'), t = num('t');
+    const km = Math.min(60, Math.max(2, num('km') || 40));
+    if (!(Math.abs(la) <= 90 && Math.abs(lo) <= 180) || url.searchParams.get('lat') == null) return json({ error: 'bad lat/lon' }, 400);
+    if (!Number.isFinite(t) || t > Date.now() || t < Date.UTC(2023, 0, 1)) return json({ error: 'bad time' }, 400);
+    const ck = `hist:${la.toFixed(3)}:${lo.toFixed(3)}:${Math.round(t / 1000)}:${km}`;
+    const hit = await opts.cache?.get(ck);
+    if (hit) return new Response(hit, { headers: { ...cors, 'Content-Type': 'application/json' } });
+    const fetchBuf = async (u) => {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 20000);
+      try {
+        const r = await fetch(u, { headers: { 'User-Agent': UA['User-Agent'] }, signal: ctl.signal });
+        if (r.status === 404) return null;
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return await r.arrayBuffer();
+      } catch (e) { throw new Error(e.name === 'AbortError' ? 'timeout' : e.message); } finally { clearTimeout(timer); }
+    };
+    const res = await historyAt(la, lo, t, km, fetchBuf);
+    if (!res.files.some((f) => f.ok)) {
+      const err = res.files.find((f) => f.error && f.error !== 'not published yet');
+      return json({ error: err ? `adsb.fi history: ${err.error}` : 'adsb.fi hasn\'t published that half hour yet. It appears about 25 minutes after it ends.', files: res.files }, err ? 502 : 404);
+    }
+    const body = JSON.stringify({ feed: 'adsb.fi history', t, files: res.files, ac: res.ac });
+    // Only cache once every file needed was there (a later try may find the missing half hour).
+    if (res.files.every((f) => f.ok)) { const p = opts.cache?.put(ck, body, 86400); if (p) opts.waitUntil ? opts.waitUntil(p) : await p; }
+    return new Response(body, { headers: { ...cors, 'Content-Type': 'application/json' } });
+  }
+
+  if (route === 'photo') {
+    const reg = (url.searchParams.get('reg') || '').toUpperCase();
+    if (!/^[A-Z0-9-]{2,10}$/.test(reg)) return json({ error: 'bad reg' }, 400);
+    const r = await fetch(`https://api.planespotters.net/pub/photos/reg/${reg}`, {
+      headers: { 'User-Agent': 'SkyscannerPersonal/1.0 (+https://sky-delta-gold.vercel.app/)', Accept: 'application/json' },
+    });
+    if (!r.ok) return json({ error: `planespotters HTTP ${r.status}` }, 502);
+    const p = (await r.json())?.photos?.[0];
+    return json(p ? { thumb: p.thumbnail_large?.src ?? p.thumbnail?.src, link: p.link, by: p.photographer } : { none: true }, 200, { 'Cache-Control': 'max-age=86400' });
   }
 
   if (route === 'test' || route === '') {
@@ -150,8 +210,11 @@ export async function handle(req, env = {}, opts = {}) {
     const { feeds, detail } = await allFeeds(la, lo, 25, key);
     let adsbdb;
     try { const r = await fetch('https://api.adsbdb.com/v0/aircraft/G-EUPT', { headers: UA }); adsbdb = r.ok ? 'ok' : `HTTP ${r.status}`; } catch (e) { adsbdb = e.message; }
+    let hist;
+    try { const r = await fetch(heatmapUrl(Date.now() - 3 * 3600000), { method: 'HEAD', headers: { 'User-Agent': UA['User-Agent'] } }); hist = r.ok ? 'ok' : `HTTP ${r.status}`; } catch (e) { hist = e.message; }
     const rows = [...Object.entries(feeds).map(([n, v]) => [n, v.startsWith('ok') ? `✅ ${v.slice(3)} aircraft (${detail[n].ms} ms)` : `❌ ${v}`]),
       ['adsbdb.com (details)', adsbdb === 'ok' ? '✅ ok' : `❌ ${adsbdb}`],
+      ['adsb.fi history (photo matching)', hist === 'ok' ? '✅ ok' : `❌ ${hist}`],
       ['AeroDataBox key', env.RAPIDAPI_KEY ? '✅ set (not called, to save credits)' : '⚪ not set'],
       ['adsb.lol key', key ? '✅ provided' : '⚪ none (add ?key=YOUR_KEY to the address to test with it)']];
     const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Relay test</title>
@@ -161,5 +224,5 @@ export async function handle(req, env = {}, opts = {}) {
     return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
   }
 
-  return json({ ok: true, version: VERSION, routes: ['/near', '/aircraft/REG', '/board?icao=EGLL', '/test'] });
+  return json({ ok: true, version: VERSION, routes: ['/near', '/aircraft/REG', '/board?icao=EGLL', '/history?lat=&lon=&t=', '/photo?reg=', '/test'] });
 }

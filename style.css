@@ -61,3 +61,11 @@ code{font-size:13px;color:var(--ink)}
 .list .img-wait{width:56px;height:56px;border-radius:8px;flex:none;display:flex;align-items:center;justify-content:center;background:rgba(127,127,127,.15);opacity:.6}
 .acct{margin:0 0 16px}
 .acct form{display:flex;flex-direction:column;gap:6px}
+.ghost-link{background:var(--panel);color:var(--ink);text-decoration:none;display:flex;align-items:center;justify-content:center}
+#p-img{width:100%;max-height:300px;object-fit:contain;border-radius:12px;background:#000}
+#p-meta{display:flex;flex-direction:column;gap:8px}
+.field{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--dim)}
+.list.ref img{width:96px;height:72px}
+.list .ref-none{width:96px;height:72px;border-radius:8px;flex:none;background:rgba(127,127,127,.15)}
+.list .credit{font-size:11px;color:var(--dim)}
+.list .conf{font-size:12px;font-weight:600;color:var(--good)}
