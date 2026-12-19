@@ -1,11 +1,11 @@
-import { boardRank, cameraDirection, diff, dist, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=20';
-import { readExif } from './exif.js?v=20';
-import { photoImages, rerank, strengthOf } from './vision.js?v=20';
-import { loadAirports } from './airports.js?v=20';
-import { geekLines } from './facts.js?v=20';
-import { cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchNearby, fetchOpenSky, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=20';
-import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=20';
-import { account, signIn, signOut, sync, syncState } from './sync.js?v=20';
+import { boardRank, cameraDirection, diff, dist, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=21';
+import { readExif } from './exif.js?v=21';
+import { photoImages, rerank, strengthOf } from './vision.js?v=21';
+import { loadAirports } from './airports.js?v=21';
+import { geekLines } from './facts.js?v=21';
+import { cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchAvio, fetchNearby, fetchOpenSky, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=21';
+import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=21';
+import { account, signIn, signOut, sync, syncState } from './sync.js?v=21';
 
 {
 const $ = (id) => document.getElementById(id);
@@ -91,33 +91,38 @@ async function start() {
 }
 
 // ---------- live traffic ----------
-// Sources: the relay (adsb.lol + others, merged) every 12 s, and OpenSky direct from the phone
-// every 30 s. Everything is merged by aircraft. Aircraft that drop out of coverage (typically low
+// Sources: the relay (adsb.lol + adsb.fi, merged) every 12 s, AvioADSB direct from the phone every
+// 90 s, and OpenSky direct every 30 s (only if the browser is let through). Everything is merged by aircraft. Aircraft that drop out of coverage (typically low
 // on approach) are kept for up to 4 minutes as "estimated" tracks, flown on along their last
 // heading, speed and descent rate. Everything that passes near you is kept in a 15-minute
 // "recently near you" list so you can still pick the plane after it's gone.
 let pollTimer;
-const src = { relay: { list: [], at: 0 }, opensky: { list: [], at: 0, next: 0, off: false, err: null } };
+const src = {
+  relay: { list: [], at: 0 },
+  opensky: { list: [], at: 0, next: 0, off: false, err: null },
+  avio: { list: [], at: 0, next: 0, off: false, err: null },
+};
+// Poll a phone-direct source on its own schedule. Soft errors (daily limit) pause it; if it never worked, stop asking.
+function pollDirect(s, everyMs, fetcher, lat, lon) {
+  if (s.off || Date.now() < s.next) return null;
+  s.next = Date.now() + everyMs;
+  return fetcher(lat, lon).then((list) => { Object.assign(s, { list, at: Date.now(), err: null }); }).catch((e) => {
+    s.err = e.message;
+    if (e.soft) s.next = Date.now() + 30 * 60000;
+    else if (!s.at) s.off = true;
+  });
+}
 const history = new Map(); // hex -> { ac, seenAt }
 const GHOST_S = 240;
 async function poll() {
   clearTimeout(pollTimer);
   if (st.obs && !document.hidden) {
-    const now = Date.now();
     const jobs = [fetchNearby(st.obs.lat, st.obs.lon, 25).then((r) => {
       Object.assign(src.relay, { list: r.list, at: Date.now() });
       Object.assign(st, { feed: r.feed, feeds: r.feeds, feedErr: null });
     }).catch((e) => { st.feedErr = e.message; })];
-    if (!src.opensky.off && now >= src.opensky.next) {
-      src.opensky.next = now + 30000;
-      jobs.push(fetchOpenSky(st.obs.lat, st.obs.lon).then((list) => {
-        Object.assign(src.opensky, { list, at: Date.now(), err: null });
-      }).catch((e) => {
-        src.opensky.err = e.message;
-        if (e.soft) src.opensky.next = Date.now() + 15 * 60000;
-        else if (!src.opensky.at) src.opensky.off = true; // never worked: browser blocked, stop asking
-      }));
-    }
+    jobs.push(pollDirect(src.opensky, 30000, fetchOpenSky, st.obs.lat, st.obs.lon));
+    jobs.push(pollDirect(src.avio, 90000, fetchAvio, st.obs.lat, st.obs.lon));
     await Promise.all(jobs);
     rebuildTraffic();
   }
@@ -125,7 +130,7 @@ async function poll() {
 }
 function rebuildTraffic() {
   const now = Date.now();
-  const live = mergeTraffic([src.relay, src.opensky].filter((x) => x.at && now - x.at < 60000), now);
+  const live = mergeTraffic([src.relay, src.opensky, src.avio].filter((x) => x.at && now - x.at < 60000), now);
   const liveHex = new Set(live.map((a) => a.hex));
   for (const a of live) { a.reg ??= cachedReg(a.hex); history.set(a.hex, { ac: a, seenAt: now }); }
   const ghosts = [];
@@ -175,12 +180,13 @@ function loop(t) {
     bits.push(`${st.liveCount} aircraft within 25 nm${ghosts ? ` + ${ghosts} estimated` : ''}`);
     const srcs = [];
     if (st.feeds) for (const [n, v] of Object.entries(st.feeds)) srcs.push(`${n} ${v.startsWith('ok') ? '✓' : '✗'}`);
-    srcs.push(`OpenSky ${src.opensky.at && !src.opensky.err ? '✓' : src.opensky.off ? '✗ blocked' : src.opensky.err ? '✗' : '…'}`);
+    const mark = (s) => (s.at && !s.err ? '✓' : s.off ? '✗ blocked' : s.err ? '✗' : '…');
+    srcs.push(`AvioADSB ${mark(src.avio)}`, `OpenSky ${mark(src.opensky)}`);
     bits.push(`<span class="small">${esc(srcs.join(' '))}</span>`);
   }
   if (st.fetchedAt && !st.liveCount && lastRaw.summary) bits.push(`<span class="warn">Debug: ${esc(lastRaw.summary)}</span>`);
   setStatus(bits.join(' · '));
-  if (st.feed || src.opensky.at) $('credit').innerHTML = `Live data: ${[st.feed && esc(st.feed.name), src.opensky.at && 'The OpenSky Network'].filter(Boolean).join(', ')} (personal, non-commercial use). Details: <a href="https://www.adsbdb.com">adsbdb.com</a>.`;
+  if (st.feed || src.opensky.at || src.avio.at) $('credit').innerHTML = `Live data: ${[st.feed && esc(st.feed.name), src.avio.at && 'Data: <a href="https://avioadsb.org">AvioADSB</a> (CC BY-NC 4.0)', src.opensky.at && 'The OpenSky Network'].filter(Boolean).join(', ')} (personal, non-commercial use). Details: <a href="https://www.adsbdb.com">adsbdb.com</a>.`;
   // Look up registrations for the aircraft on screen that came without one (OpenSky-only).
   for (const c of [st.ranked[0], ...(st.listItems ?? []), ...(st.recentItems ?? [])]) if (c && !c.ac.reg) fillReg(c.ac);
   drawRadar();

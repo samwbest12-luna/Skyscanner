@@ -1,10 +1,10 @@
-import { parseBoard, parseFeed, parseOpenSky } from './geo.js?v=20';
+import { parseBoard, parseFeed, parseOpenSky } from './geo.js?v=21';
 
 // The ADS-B feeds don't allow browser (CORS) requests, so the app talks to a small relay on
 // Vercel (api/relay.js + relay/core.js) that asks every feed at once and merges whatever answers.
 // With a free adsb.lol key the app first tries adsb.lol directly. A ?relay=https://x.vercel.app
 // link (e.g. a preview deploy) overrides DEFAULT_RELAY on this phone.
-export const FEED_SITES = { 'adsb.fi': 'https://adsb.fi', 'airplanes.live': 'https://airplanes.live', 'adsb.lol': 'https://adsb.lol' };
+export const FEED_SITES = { 'adsb.fi': 'https://adsb.fi', 'adsb.lol': 'https://adsb.lol' };
 const DEFAULT_RELAY = 'https://sky-delta-gold.vercel.app';
 
 function lsGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
@@ -79,6 +79,18 @@ export async function fetchOpenSky(lat, lon) {
   if (r.status === 429) throw Object.assign(new Error('OpenSky daily limit reached'), { soft: true });
   if (!r.ok) throw new Error(`OpenSky HTTP ${r.status}`);
   return parseOpenSky(await r.json());
+}
+
+/**
+ * AvioADSB, straight from the phone (it allows browser requests). Free without a key but tight:
+ * 1 request per 10 s and 100 a day per network, so the app asks it every 90 s (≈ 2.5 h of spotting a day).
+ * Smaller network than adsb.lol/adsb.fi, but its receivers sometimes see planes theirs don't.
+ */
+export async function fetchAvio(lat, lon) {
+  const r = await get(`https://avioadsb.org/v1/point/${lat.toFixed(4)}/${lon.toFixed(4)}/25`);
+  if (r.status === 429) throw Object.assign(new Error('AvioADSB limit reached'), { soft: true });
+  if (!r.ok) throw new Error(`AvioADSB HTTP ${r.status}`);
+  return parseFeed(await r.json());
 }
 
 const regCache = new Map(); // hex -> reg | null | Promise

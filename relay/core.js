@@ -14,20 +14,19 @@
 import { heatmapUrl, historyAt } from './history.js';
 import { checkPhoto } from './vision.js';
 
-export const VERSION = '7';
+export const VERSION = '8';
 const ALLOWED_ORIGINS = ['https://sky-delta-gold.vercel.app'];
 // This project's own preview deploys (sky-git-<branch>-<team>.vercel.app) may use /vision too.
 const PREVIEW = /^https:\/\/sky-[a-z0-9-]+\.vercel\.app$/;
 const visionCalls = []; // per warm instance: keeps a runaway loop from burning the free Gemini quota
 const UA = { 'User-Agent': 'skyscanner-personal-relay', Accept: 'application/json' };
 
-// adsb.lol needs the free key (?key=). from Vercel adsb.lol works without it too. airplanes.live and adsb.one refuse cloud IPs;
-// OpenSky refuses most cloud hosts. All are tried; whichever answer get merged.
+// adsb.lol takes an optional free key (?key=) and works from Vercel without one. OpenSky refuses most cloud hosts (it's tried
+// anyway). All are tried; whichever answer get merged. Dropped 2026-12-19: airplanes.live (now paid-only, $25+/month) and
+// adsb.one (Cloudflare blocks it even from a home browser).
 const FEEDS = [
   ['adsb.lol', (la, lo, nm) => `https://api.adsb.lol/v2/point/${la}/${lo}/${nm}`],
   ['adsb.fi', (la, lo, nm) => `https://opendata.adsb.fi/api/v3/lat/${la}/lon/${lo}/dist/${nm}`],
-  ['airplanes.live', (la, lo, nm) => `https://api.airplanes.live/v2/point/${la}/${lo}/${nm}`],
-  ['adsb.one', (la, lo, nm) => `https://api.adsb.one/v2/point/${la}/${lo}/${nm}`],
   ['OpenSky', (la, lo, nm) => {
     const dLat = nm / 60, dLon = nm / 60 / Math.cos((la * Math.PI) / 180);
     return `https://opensky-network.org/api/states/all?lamin=${(la - dLat).toFixed(3)}&lomin=${(lo - dLon).toFixed(3)}&lamax=${(+la + dLat).toFixed(3)}&lomax=${(+lo + dLon).toFixed(3)}`;
