@@ -58,3 +58,6 @@ code{font-size:13px;color:var(--ink)}
 #radar .ac.ghost.top{stroke:var(--accent)}
 .board{display:flex;flex-direction:column;gap:6px;margin-top:8px}
 .list .tag{font-size:12px;font-weight:600;color:var(--accent)}
+.list .img-wait{width:56px;height:56px;border-radius:8px;flex:none;display:flex;align-items:center;justify-content:center;background:rgba(127,127,127,.15);opacity:.6}
+.acct{margin:0 0 16px}
+.acct form{display:flex;flex-direction:column;gap:6px}

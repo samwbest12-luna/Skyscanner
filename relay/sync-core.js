@@ -1,0 +1,179 @@
+// Logic behind api/sync.js, kept free of Vercel and the Neon driver so it can be unit tested.
+// deps: { sql: tagged-template Postgres query fn (Neon serverless), authUrl: Neon Auth base URL, fetch }
+const APP_ORIGIN = 'https://samwbest12-luna.github.io';
+const VERCEL = /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.vercel\.app$/i;
+const SESSION_COOKIE = '__Secure-neon-auth.session_token';
+const MAX_ITEMS = 200, MAX_PHOTO = 4 * 1024 * 1024;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Pull the session token cookie value out of Neon Auth's Set-Cookie headers. */
+export function sessionTokenFrom(headers) {
+  const list = headers.getSetCookie?.() ?? (headers.get('set-cookie') ? [headers.get('set-cookie')] : []);
+  for (const line of list) {
+    for (const part of line.split(/,(?=\s*[^;,=\s]+=)/)) {
+      const m = part.trim().match(/^([^=;]+)=([^;]*)/);
+      if (m && m[1] === SESSION_COOKIE) return m[2] || null;
+    }
+  }
+  return null;
+}
+
+const publicUser = (u) => u && { id: u.id, email: u.email, name: u.name || null };
+
+export function core({ sql, authUrl, fetch }) {
+  let schemaReady = null;
+  const sessions = new Map(); // token -> { user, until } while the function stays warm
+
+  function ensureSchema() {
+    return (schemaReady ??= (async () => {
+      await sql`create table if not exists catches (
+        user_id text not null,
+        uid uuid not null,
+        data jsonb not null,
+        seen_at timestamptz,
+        deleted boolean not null default false,
+        has_photo boolean not null default false,
+        updated_at timestamptz not null default clock_timestamp(),
+        primary key (user_id, uid))`;
+      await sql`create index if not exists catches_changed on catches (user_id, updated_at)`;
+      await sql`create table if not exists catch_photos (
+        user_id text not null,
+        uid uuid not null,
+        jpeg bytea not null,
+        primary key (user_id, uid))`;
+    })().catch((e) => { schemaReady = null; throw e; }));
+  }
+
+  // Neon Auth checks the Origin header against its trusted domains; pass the app's own origin through.
+  const authFetch = (path, { origin, token, body } = {}) => fetch(`${authUrl}/${path}`, {
+    method: body ? 'POST' : 'GET',
+    headers: {
+      Origin: origin,
+      Accept: 'application/json',
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+      ...(token ? { Cookie: `${SESSION_COOKIE}=${token}` } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+
+  async function userFor(token, origin) {
+    if (!token) return null;
+    const hit = sessions.get(token);
+    if (hit && hit.until > Date.now()) return hit.user;
+    const r = await authFetch('get-session', { origin, token });
+    const body = r.ok ? await r.json().catch(() => null) : null;
+    const user = body?.user ? publicUser(body.user) : null;
+    if (user) sessions.set(token, { user, until: Date.now() + 60_000 });
+    else sessions.delete(token);
+    return user;
+  }
+
+  return async function handle(req) {
+    const url = new URL(req.url);
+    const reqOrigin = req.headers.get('Origin') || '';
+    const okOrigin = reqOrigin === APP_ORIGIN || VERCEL.test(reqOrigin);
+    const cors = {
+      'Access-Control-Allow-Origin': okOrigin ? reqOrigin : APP_ORIGIN,
+      'Access-Control-Allow-Methods': 'GET, POST, PUT',
+      'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+      'Access-Control-Max-Age': '86400',
+      'Cache-Control': 'no-store',
+      Vary: 'Origin',
+    };
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+    const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+    const route = url.searchParams.get('route') || '';
+    const authOrigin = okOrigin ? reqOrigin : APP_ORIGIN;
+
+    if (route === 'health') {
+      let db = 'not set';
+      if (sql) { try { await ensureSchema(); db = 'ok'; } catch (e) { db = `error: ${e.message}`; } }
+      let auth = 'not set';
+      if (authUrl) { try { const r = await authFetch('get-session', { origin: authOrigin }); auth = `HTTP ${r.status}`; } catch (e) { auth = `error: ${e.message}`; } }
+      return json({ db, auth });
+    }
+    if (!sql || !authUrl) return json({ error: 'Cloud log is not set up yet (database or Neon Auth missing on the server).' }, 503);
+
+    try {
+      // ----- accounts -----
+      if (route === 'sign-in' || route === 'sign-up') {
+        if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
+        const b = await req.json().catch(() => ({}));
+        const email = String(b.email || '').trim().toLowerCase(), password = String(b.password || '');
+        if (!email || !password) return json({ error: 'Email and password, please.' }, 400);
+        const body = route === 'sign-up' ? { email, password, name: String(b.name || email.split('@')[0]) } : { email, password };
+        const r = await authFetch(route === 'sign-up' ? 'sign-up/email' : 'sign-in/email', { origin: authOrigin, body });
+        const out = await r.json().catch(() => ({}));
+        if (!r.ok) return json({ error: out.message || out.code || `Sign-in failed (HTTP ${r.status})` }, r.status >= 500 ? 502 : 401);
+        const token = sessionTokenFrom(r.headers);
+        if (!token) return json({ error: 'Account made, but no session came back. Is email verification switched on in Neon Auth? Turn it off.' }, 502);
+        const user = publicUser(out.user);
+        sessions.set(token, { user, until: Date.now() + 60_000 });
+        return json({ token, user });
+      }
+
+      const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
+      const user = await userFor(token, authOrigin);
+      if (!user) return json({ error: 'Not signed in (or the session expired). Sign in again.' }, 401);
+
+      if (route === 'sign-out') {
+        sessions.delete(token);
+        await authFetch('sign-out', { origin: authOrigin, token, body: {} }).catch(() => {});
+        return json({ ok: true });
+      }
+      if (route === 'me') return json({ user });
+
+      await ensureSchema();
+
+      // ----- catches -----
+      if (route === 'catches' && req.method === 'GET') {
+        const since = url.searchParams.get('since');
+        const from = since && !Number.isNaN(Date.parse(since)) ? since : '1970-01-01T00:00:00Z';
+        const rows = await sql`select uid, data, deleted, has_photo, updated_at from catches
+          where user_id = ${user.id} and updated_at > ${from}::timestamptz order by updated_at limit 1000`;
+        const items = rows.map((r) => ({ uid: r.uid, data: r.data, deleted: r.deleted, hasPhoto: r.has_photo, updatedAt: new Date(r.updated_at).toISOString() }));
+        return json({ items, cursor: items.length ? items[items.length - 1].updatedAt : (since || null), more: rows.length === 1000 });
+      }
+      if (route === 'catches' && req.method === 'POST') {
+        const b = await req.json().catch(() => ({}));
+        const items = Array.isArray(b.items) ? b.items : [];
+        if (items.length > MAX_ITEMS) return json({ error: `At most ${MAX_ITEMS} at a time` }, 400);
+        const saved = [];
+        for (const it of items) {
+          if (!UUID.test(String(it.uid))) continue;
+          const data = it.data && typeof it.data === 'object' ? it.data : {};
+          delete data.photo;
+          const seen = data.seenAt && !Number.isNaN(Date.parse(data.seenAt)) ? data.seenAt : null;
+          await sql`insert into catches (user_id, uid, data, seen_at, deleted, updated_at)
+            values (${user.id}, ${it.uid}, ${JSON.stringify(data)}::jsonb, ${seen}, ${!!it.deleted}, clock_timestamp())
+            on conflict (user_id, uid) do update set data = excluded.data, seen_at = excluded.seen_at,
+              deleted = excluded.deleted, updated_at = clock_timestamp()`;
+          if (it.deleted) await sql`delete from catch_photos where user_id = ${user.id} and uid = ${it.uid}`;
+          saved.push(it.uid);
+        }
+        return json({ saved });
+      }
+      if (route === 'photo') {
+        const uid = url.searchParams.get('uid') || '';
+        if (!UUID.test(uid)) return json({ error: 'bad uid' }, 400);
+        if (req.method === 'PUT') {
+          const buf = new Uint8Array(await req.arrayBuffer());
+          if (!buf.length || buf.length > MAX_PHOTO) return json({ error: 'Photo missing or too big' }, 400);
+          const [row] = await sql`select deleted from catches where user_id = ${user.id} and uid = ${uid}`;
+          if (!row) return json({ error: 'Upload the sighting first' }, 409);
+          const hex = Buffer.from(buf).toString('hex');
+          await sql`insert into catch_photos (user_id, uid, jpeg) values (${user.id}, ${uid}, decode(${hex}, 'hex'))
+            on conflict (user_id, uid) do update set jpeg = excluded.jpeg`;
+          await sql`update catches set has_photo = true, updated_at = clock_timestamp() where user_id = ${user.id} and uid = ${uid}`;
+          return json({ ok: true });
+        }
+        const [row] = await sql`select encode(jpeg, 'base64') as b64 from catch_photos where user_id = ${user.id} and uid = ${uid}`;
+        if (!row) return json({ error: 'No photo' }, 404);
+        return new Response(Buffer.from(row.b64.replace(/\s/g, ''), 'base64'), { headers: { ...cors, 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=31536000' } });
+      }
+      return json({ error: 'Unknown route' }, 404);
+    } catch (e) {
+      return json({ error: `Server error: ${e.message}` }, 500);
+    }
+  };
+}

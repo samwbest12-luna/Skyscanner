@@ -1,1 +1,10 @@
-{"type":"module","private":true,"scripts":{"test":"node --test test/geo.test.js"}}
+{
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.0.0"
+  }
+}

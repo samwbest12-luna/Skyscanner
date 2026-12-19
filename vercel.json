@@ -1,12 +1,46 @@
 {
-  "regions": ["lhr1"],
+  "regions": [
+    "lhr1"
+  ],
   "rewrites": [
-    { "source": "/near", "destination": "/api/relay?route=near" },
-    { "source": "/aircraft/:id", "destination": "/api/relay?route=aircraft&id=:id" },
-    { "source": "/board", "destination": "/api/relay?route=board" },
-    { "source": "/test", "destination": "/api/relay?route=test" }
+    {
+      "source": "/near",
+      "destination": "/api/relay?route=near"
+    },
+    {
+      "source": "/aircraft/:id",
+      "destination": "/api/relay?route=aircraft&id=:id"
+    },
+    {
+      "source": "/board",
+      "destination": "/api/relay?route=board"
+    },
+    {
+      "source": "/test",
+      "destination": "/api/relay?route=test"
+    },
+    {
+      "source": "/account/:route",
+      "destination": "/api/sync?route=:route"
+    },
+    {
+      "source": "/catches",
+      "destination": "/api/sync?route=catches"
+    },
+    {
+      "source": "/catches/photo",
+      "destination": "/api/sync?route=photo"
+    }
   ],
   "headers": [
-    { "source": "/(.*)", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    }
   ]
 }

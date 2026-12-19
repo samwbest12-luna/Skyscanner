@@ -1,7 +1,8 @@
-import { boardNow, cameraDirection, diff, mergeTraffic, nearestAirport, normReg, rank, skyPositions, wrap } from './geo.js?v=14';
-import { loadAirports } from './airports.js?v=14';
-import { cachedReg, fetchBoard, fetchNearby, fetchOpenSky, fillReg, lastRaw, lolKey, lookup, setLolKey, setRelayUrl } from './feeds.js?v=14';
-import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen } from './store.js?v=14';
+import { boardNow, cameraDirection, diff, mergeTraffic, nearestAirport, normReg, rank, skyPositions, wrap } from './geo.js?v=15';
+import { loadAirports } from './airports.js?v=15';
+import { cachedReg, fetchBoard, fetchNearby, fetchOpenSky, fillReg, lastRaw, lolKey, lookup, setLolKey, setRelayUrl } from './feeds.js?v=15';
+import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=15';
+import { account, signIn, signOut, sync, syncState } from './sync.js?v=15';
 {
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -406,6 +407,7 @@ async function renderLog() {
   $('log').innerHTML = items.map((s) => {
     let img = '';
     if (s.photo) { const u = URL.createObjectURL(s.photo); urls.push(u); img = `<img src="${u}" alt="">`; }
+    else if (s.hasPhoto) img = '<span class="img-wait">📷</span>';
     const when = new Date(s.seenAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
     return `<li><button data-id="${s.id}" data-reg="${esc(s.reg)}">${img}<span class="txt"><span class="r">${esc(s.reg)}</span>` +
       `<span class="sub">${esc([s.desc ?? s.type, s.operator, s.call].filter(Boolean).join(' · '))}</span>` +
@@ -421,6 +423,35 @@ $('log').addEventListener('click', (e) => {
   $('sheet-yes').onclick = async () => { $('sheet').hidden = true; await deleteSighting(Number(b.dataset.id)); renderLog(); };
 });
 $('sheet-no').addEventListener('click', () => { $('sheet').hidden = true; });
+addEventListener('log-refreshed', () => { if (!$('view-log').hidden) renderLog(); });
+
+// ---------- cloud log account ----------
+async function renderAccount() {
+  const a = account();
+  $('acct-out').hidden = !!a; $('acct-on').hidden = !a;
+  if (!a) return;
+  const waiting = await unsyncedCount().catch(() => 0);
+  const when = syncState.lastOk ? new Date(syncState.lastOk).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }) : 'not yet';
+  $('acct-who').textContent = `Signed in as ${a.email}. ` + (syncState.busy ? 'Syncing…' : `Last synced ${when}.`) + (waiting ? ` ${waiting} waiting to upload.` : '');
+  $('acct-msg').textContent = syncState.error ? `❌ Sync failed: ${syncState.error}` : '';
+}
+addEventListener('sync-state', renderAccount);
+async function doSignIn(create) {
+  const email = $('acct-email').value.trim(), pass = $('acct-pass').value;
+  if (!email || !pass) { $('acct-msg').textContent = 'Email and password, please.'; return; }
+  if (create && pass.length < 8) { $('acct-msg').textContent = 'Password needs at least 8 characters.'; return; }
+  $('acct-msg').textContent = create ? 'Creating your account…' : 'Signing in…';
+  $('acct-in').disabled = $('acct-new').disabled = true;
+  try { await signIn(email, pass, create); $('acct-pass').value = ''; renderLog(); }
+  catch (e) { $('acct-msg').textContent = `❌ ${e.message}`; }
+  finally { $('acct-in').disabled = $('acct-new').disabled = false; renderAccount(); }
+}
+$('acct-out').addEventListener('submit', (e) => { e.preventDefault(); doSignIn(false); });
+$('acct-new').addEventListener('click', () => doSignIn(true));
+$('acct-sync').addEventListener('click', () => sync());
+$('acct-off').addEventListener('click', async () => { await signOut(); renderAccount(); });
+renderAccount();
+sync();
 $('export').addEventListener('click', async () => {
   const items = await allSightings();
   const cols = ['reg', 'type', 'desc', 'maker', 'operator', 'call', 'hex', 'seenAt', 'lat', 'lon', 'distKm', 'altFt', 'notes', 'method'];
