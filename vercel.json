@@ -4,6 +4,8 @@
     { "source": "/near", "destination": "/api/relay?route=near" },
     { "source": "/aircraft/:id", "destination": "/api/relay?route=aircraft&id=:id" },
     { "source": "/board", "destination": "/api/relay?route=board" },
+    { "source": "/history", "destination": "/api/relay?route=history" },
+    { "source": "/photo", "destination": "/api/relay?route=photo" },
     { "source": "/test", "destination": "/api/relay?route=test" }
   ],
   "headers": [

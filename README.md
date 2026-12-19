@@ -16,6 +16,8 @@ It runs in Safari. No app store, no computer. Open https://samwbest12-luna.githu
 
 - `geo.js`: all the maths (camera direction, sky positions, ranking, merging feeds, reg normalising, feed and board parsing). Unit tested.
 - `feeds.js`: talking to the relay, OpenSky and adsb.lol direct, adsbdb lookups, airport boards.
+- `exif.js`: reads a photo's time, place and camera heading (JPEG and HEIC). Unit tested.
+- `relay/history.js`: reads adsb.fi's half-hourly history files for photo matching. Unit tested.
 - `airports.js`, `airports.json`: airport list for finding your nearest airport without API calls.
 - `store.js`: IndexedDB log.
 - `app.js`, `index.html`, `style.css`: UI.
@@ -44,6 +46,15 @@ The adsb.lol key box under My log is optional. If you paste a free key from http
 
 The RapidAPI key is a secret on the relay called `RAPIDAPI_KEY`, never in the app or this repo. It's set on Vercel (Project, Settings, Environment Variables).
 
+## Identify from a photo afterwards
+
+The Photo tab works out which plane is in a photo you took earlier. It reads the photo's EXIF data (time, GPS position and the compass heading the camera faced, which iPhones save), then the relay's `/history` route checks [adsb.fi](https://adsb.fi)'s free history for every aircraft within 40 km of you at that moment. With a camera heading, the planes in that direction come first. Each candidate shows a reference photo of that exact airframe from [planespotters.net](https://www.planespotters.net) (relay `/photo` route), so you can compare the livery.
+
+- **History source**: `https://globe.adsb.fi/globe_history/YYYY/MM/DD/heatmap/NN.bin.ttf`, one file per half hour (UTC), a snapshot about every 30 s, going back over a year. No key. A half hour is published shortly after it ends, so the last 30 minutes aren't there yet. The relay downloads about 8 MB per lookup and caches the answer for a day.
+- **iPhone**: Safari strips the photo's location unless you tap Options, then Location, in the photo picker. Without it the app uses where you are now, or you can type the position.
+- **Gaps**: it's the same receivers as the live feed, so a plane the free feeds missed live isn't in the history either. For those, "Check the airport board at that time" asks AeroDataBox for movements 1 hour either side of the photo (2 units, cached). Within the last day that's relative to now; older photos need the airport's UTC offset, taken from the photo's own time zone.
+- Catches made this way are saved with `method: 'photo'`, `seenAt` = the photo's time, `matchSource` and `matchConfidence`.
+
 ## Data credits
 
-Flight data from adsb.lol, adsb.fi, airplanes.live, adsb.one and OpenSky. Aircraft details from adsbdb.com. Airport boards from AeroDataBox. airports.json is built from OurAirports (public domain): large/medium airports with scheduled service.
+Flight data from adsb.lol, adsb.fi, airplanes.live, adsb.one and OpenSky. Aircraft details from adsbdb.com. Airport boards from AeroDataBox. Photo history from adsb.fi. Reference photos from planespotters.net (each one credited and linked). airports.json is built from OurAirports (public domain): large/medium airports with scheduled service.
