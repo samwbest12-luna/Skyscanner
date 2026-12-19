@@ -1,8 +1,8 @@
 // Photo check: finding the plane in the sky, reranking, and the relay's Gemini call (mocked).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findPlaneBox, rerank, strengthOf } from '../vision.js';
-import { MODELS, checkPhoto, parseReply } from '../relay/vision.js';
+import { clampBox, findPlaneBox, localScores, noneMatch, regHit, rerank, strengthOf, typeFamily } from '../vision.js';
+import { MODELS, buildRequest, checkPhoto, parseReply, thinkingFor } from '../relay/vision.js';
 import { handle } from '../relay/core.js';
 
 function sky(w, h, fn) {
@@ -52,7 +52,7 @@ test('parseReply: clamps scores, drops unknown ids, tidies the reg', () => {
   assert.equal(v.registration, 'OO-JAF');
   assert.throws(() => parseReply({ candidates: [{ content: { parts: [{ text: 'nope' }] } }] }, []));
 });
-test('checkPhoto: best model busy -> a quick model answers; all busy -> 503', async () => {
+test('checkPhoto: first model busy -> the next is asked; all busy -> 503', async () => {
   const calls = [];
   const fake = (busy) => async (url) => {
     const m = url.match(/models\/([^:]+)/)[1];
@@ -74,4 +74,49 @@ test('relay /vision: app origin only, POST only, needs the key', async () => {
   assert.equal((await handle(req('https://sky-delta-gold.vercel.app', 'GET'), { GEMINI_API_KEY: 'k' })).status, 405);
   assert.equal((await handle(req('https://sky-delta-gold.vercel.app'), {})).status, 501);
   assert.equal((await handle(req('https://sky-git-x-team.vercel.app'), { GEMINI_API_KEY: 'k' })).status, 400); // empty body: no photo
+});
+
+test('findPlaneBox: bright sunlit plane against deep blue sky (only when there is no dark one)', () => {
+  const w = 600, h = 400;
+  const g = sky(w, h, (x, y) => ((Math.abs(y - 200) <= 4 && x >= 280 && x <= 340) || (x >= 305 && x <= 312 && y >= 185 && y <= 215) ? 235 : 95));
+  const b = findPlaneBox(g, w, h);
+  assert.ok(b && b.x <= 280 && b.x + b.w >= 340, JSON.stringify(b));
+});
+test('clampBox: crops near the edge are shifted in, never past the frame', () => {
+  assert.deepEqual(clampBox({ x: -50, y: 900, w: 300 }, 1000, 1000), { x: 0, y: 700, w: 300, h: 300 });
+  assert.deepEqual(clampBox({ x: 10, y: 10, w: 5000 }, 800, 600), { x: 200, y: 0, w: 600, h: 600 });
+});
+test('typeFamily / localScores: score board flights from an earlier answer without asking Gemini again', () => {
+  assert.equal(typeFamily('Boeing 737-800').fam, 'b737');
+  assert.equal(typeFamily('B38M').sub, 'max');
+  assert.equal(typeFamily('Airbus A320neo').fam, 'a320');
+  assert.equal(typeFamily('narrow-body'), null);
+  const v = { airline: 'TUI', airlineConfidence: 0.9, aircraftType: 'Boeing 737-800', typeConfidence: 0.9, registration: '' };
+  const s = localScores(v, [{ id: 'a', airline: 'TUI Airways', model: 'Boeing 737-800' }, { id: 'b', airline: 'Jet2', model: 'Boeing 737-800' }, { id: 'c', airline: 'easyJet', model: 'Airbus A320' }, { id: 'd', airline: '', model: '' }]);
+  assert.ok(s.a > 0.9 && s.c < 0.1 && s.b === 0.5 && s.d === 0.5, JSON.stringify(s));
+  assert.equal(localScores({ ...v, registration: 'G-TAWX' }, [{ id: 'x', airline: 'Jet2', model: 'A321', reg: 'GTAWX' }]).x, 1);
+});
+test('regHit / noneMatch', () => {
+  const items = [{ r: 'G-EZTH' }, { r: 'G-TAWX' }];
+  assert.equal(regHit({ registration: 'GTAWX' }, items, (x) => x.r), items[1]);
+  assert.equal(regHit({ registration: '' }, items, (x) => x.r), null);
+  assert.equal(noneMatch({ airlineConfidence: 0.95, typeConfidence: 0.9, scores: { a: 0.05, b: 0.1 } }), true);
+  assert.equal(noneMatch({ airlineConfidence: 0.95, typeConfidence: 0.9, scores: { a: 0.9, b: 0.1 } }), false);
+  assert.equal(noneMatch({ airlineConfidence: 0.2, typeConfidence: 0.3, scores: { a: 0.05 } }), false);
+});
+test('buildRequest: no sampling params, least thinking each model accepts', () => {
+  for (const m of MODELS) {
+    const g = buildRequest(['QUJD'], [{ id: 'h0', airline: 'TUI', model: '737', reg: 'G-TAWX', flight: 'TOM43K', where: 'on the ground' }], m).generationConfig;
+    assert.equal(g.temperature, undefined);
+    assert.equal(g.thinkingConfig.thinkingLevel, thinkingFor(m));
+  }
+  assert.equal(thinkingFor('gemini-3.8-flash'), 'low');
+  assert.equal(thinkingFor('gemini-3.5-flash-lite'), 'minimal');
+  assert.equal(buildRequest([], [], 'gemma-3-27b-it').generationConfig.thinkingConfig, undefined);
+});
+test('checkPhoto: one request per photo when the first model answers', async () => {
+  const calls = [];
+  const fetchFn = async (url) => { calls.push(url); return new Response(JSON.stringify(reply(ans))); };
+  await checkPhoto({ images: ['QUJD'], candidates: [{ id: 'b5' }] }, { GEMINI_API_KEY: 'k' }, fetchFn);
+  assert.equal(calls.length, 1);
 });

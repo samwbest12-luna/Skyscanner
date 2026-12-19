@@ -1,4 +1,4 @@
-import { parseBoard, parseFeed } from './geo.js?v=22';
+import { parseBoard, parseFeed } from './geo.js?v=23';
 
 // The ADS-B feeds don't allow browser (CORS) requests, so the app talks to a small relay on
 // Vercel (api/relay.js + relay/core.js) that asks every feed at once and merges whatever answers.
@@ -79,16 +79,24 @@ export async function fetchAvio(lat, lon) {
   return parseFeed(await r.json());
 }
 
-const regCache = new Map(); // hex -> reg | null | Promise
+const regCache = new Map(); // hex -> adsbdb details | null | Promise of them
 /** Fill in registrations for aircraft that came without one (OpenSky), via adsbdb by hex. */
+/**
+ * Fill in reg, type and owner for an aircraft known only by its hex (history and some feeds), from adsbdb.
+ * Returns a promise that settles once it's done (at once if there's nothing to look up).
+ */
 export function fillReg(ac, onDone) {
-  if (ac.reg || !ac.hex) return;
-  const c = regCache.get(ac.hex);
-  if (c === undefined) {
-    regCache.set(ac.hex, lookup(ac.hex).then((d) => { regCache.set(ac.hex, d?.reg ?? null); if (d) { ac.reg ??= d.reg; ac.type ??= d.icao; ac.op ??= d.owner; } onDone?.(); }));
-  } else if (typeof c === 'string') ac.reg = c;
+  if (!ac.hex || (ac.reg && ac.type && ac.op)) return Promise.resolve();
+  let c = regCache.get(ac.hex);
+  if (c === undefined) { c = lookup(ac.hex).catch(() => null); regCache.set(ac.hex, c); c.then((d) => regCache.set(ac.hex, d)); }
+  const apply = (d) => {
+    if (d) { ac.reg ??= d.reg; ac.type ??= d.icao; ac.op ??= d.owner; ac.desc ??= [d.maker, d.type].filter(Boolean).join(' ') || null; }
+  };
+  if (c instanceof Promise) return c.then((d) => { apply(d); onDone?.(); });
+  apply(c);
+  return Promise.resolve();
 }
-export function cachedReg(hex) { const c = regCache.get(hex); return typeof c === 'string' ? c : null; }
+export function cachedReg(hex) { const c = regCache.get(hex); return c && !(c instanceof Promise) ? c.reg ?? null : null; }
 
 /** adsbdb.com aircraft details by registration or Mode-S hex, via the relay. null if unknown or unreachable. */
 export async function lookup(regOrHex) {
