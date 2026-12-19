@@ -120,3 +120,26 @@ test('checkPhoto: one request per photo when the first model answers', async () 
   await checkPhoto({ images: ['QUJD'], candidates: [{ id: 'b5' }] }, { GEMINI_API_KEY: 'k' }, fetchFn);
   assert.equal(calls.length, 1);
 });
+
+test('checkPhoto tiers: quick asks the lite model first, best asks only the best one', async () => {
+  const calls = [];
+  const fake = (busy) => async (url) => {
+    const m = url.match(/models\/([^:]+)/)[1];
+    calls.push(m);
+    return busy(m) ? new Response('{}', { status: 429 }) : new Response(JSON.stringify(reply(ans)));
+  };
+  const body = (tier) => ({ images: ['QUJD'], candidates: [{ id: 'b5' }], tier });
+  let v = await checkPhoto(body('quick'), { GEMINI_API_KEY: 'k' }, fake(() => false));
+  assert.equal(v.model, MODELS[1]); assert.deepEqual(calls, [MODELS[1]]); assert.ok(v.ms >= 0);
+  calls.length = 0;
+  v = await checkPhoto(body('quick'), { GEMINI_API_KEY: 'k' }, fake((m) => m === MODELS[1]));
+  assert.equal(v.model, MODELS[0]); assert.match(v.tried[0], /quota/);
+  calls.length = 0;
+  v = await checkPhoto(body('best'), { GEMINI_API_KEY: 'k' }, fake(() => false));
+  assert.deepEqual(calls, [MODELS[0]]);
+  await assert.rejects(checkPhoto(body('best'), { GEMINI_API_KEY: 'k' }, fake(() => true)), (e) => e.status === 503);
+  // A single model configured: asked once, not twice.
+  calls.length = 0;
+  await assert.rejects(checkPhoto(body('quick'), { GEMINI_API_KEY: 'k', GEMINI_MODEL: 'gemini-x' }, fake(() => true)));
+  assert.deepEqual(calls, ['gemini-x']);
+});
