@@ -69,3 +69,22 @@ code{font-size:13px;color:var(--ink)}
 .list .ref-none{width:96px;height:72px;border-radius:8px;flex:none;background:rgba(127,127,127,.15)}
 .list .credit{font-size:11px;color:var(--dim)}
 .list .conf{font-size:12px;font-weight:600;color:var(--good)}
+.list li.unlikely{opacity:.55}
+.list .v{font-size:12px;font-weight:600;margin-left:4px}
+.list .v.likely{color:var(--good)}
+.list .v.possible{color:var(--accent)}
+.list .v.unlikely{color:var(--dim)}
+.list .why{font-style:italic}
+.vcard{background:var(--panel);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+.vrow{display:grid;grid-template-columns:56px 1fr auto;grid-template-rows:auto auto;column-gap:8px;align-items:center}
+.vrow .vk{color:var(--dim);font-size:13px}
+.vrow .vv{font-weight:600}
+.vrow .vc{font-size:12px;font-weight:600}
+.vrow .vc.high{color:var(--good)}
+.vrow .vc.medium{color:var(--accent)}
+.vrow .vc.low{color:var(--dim)}
+.vrow .bar{grid-column:2/4;height:4px;border-radius:2px;background:rgba(127,127,127,.2);overflow:hidden}
+.vrow .bar i{display:block;height:100%;background:var(--accent)}
+.geek{background:var(--panel);border-radius:12px;padding:8px 12px;margin:8px 0}
+.geek summary{font-weight:600;cursor:pointer}
+.geek ul{margin:6px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:4px;font-size:14px}

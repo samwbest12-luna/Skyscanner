@@ -1,10 +1,11 @@
-import { boardNow, cameraDirection, diff, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=19';
-import { readExif } from './exif.js?v=19';
-import { photoImages, rerank, strengthOf } from './vision.js?v=19';
-import { loadAirports } from './airports.js?v=19';
-import { cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchNearby, fetchOpenSky, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=19';
-import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=19';
-import { account, signIn, signOut, sync, syncState } from './sync.js?v=19';
+import { boardRank, cameraDirection, diff, dist, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=20';
+import { readExif } from './exif.js?v=20';
+import { photoImages, rerank, strengthOf } from './vision.js?v=20';
+import { loadAirports } from './airports.js?v=20';
+import { geekLines } from './facts.js?v=20';
+import { cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchNearby, fetchOpenSky, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=20';
+import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=20';
+import { account, signIn, signOut, sync, syncState } from './sync.js?v=20';
 
 {
 const $ = (id) => document.getElementById(id);
@@ -259,7 +260,7 @@ $('board-btn').addEventListener('click', async () => {
   $('board-btn').disabled = true;
   try {
     const b = await fetchBoard(ap.icao);
-    st.board = { ...b, name: ap.name };
+    st.board = { ...b, name: ap.name, lat: ap.lat, lon: ap.lon };
     const left = Object.entries(b.units ?? {}).find(([k]) => /units-remaining|requests-remaining/.test(k));
     st.boardNote = `${ap.name}: board from ${new Date(b.fetchedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${b.cached ? ' (saved copy, no credits used)' : ''}${left ? ` · ${left[1]} ${left[0].includes('units') ? 'units' : 'calls'} left this month` : ''}`;
     lastBoardKey = '';
@@ -268,27 +269,35 @@ $('board-btn').addEventListener('click', async () => {
   finally { $('board-btn').disabled = false; }
 });
 let lastBoardKey = '';
+const verdictTag = (f) => ` <span class="v ${f.verdict}">${f.verdict}</span>`;
+// What the live feed shows of a board flight right now: on the ground, or how far from you.
+function liveTrack(f) {
+  const a = boardMatch(f);
+  if (!a) return null;
+  const s = st.sky?.find((x) => x.ac.hex === a.hex);
+  return { ground: !!a.ground && (a.gs ?? 0) < 60, d: s?.d ?? (st.obs && a.lat != null ? dist(st.obs.lat, st.obs.lon, a.lat, a.lon) : 20000) };
+}
 function boardMatch(f) {
   return st.traffic.find((a) => (f.hex && a.hex === f.hex) || (f.reg && a.reg === f.reg) || (f.call && a.call && a.call.replace(/\s/g, '') === f.call.replace(/\s/g, '')));
 }
 function renderBoard() {
   if (!st.board) return;
   const now = Date.now();
-  const items = boardNow(st.board.list, now, 20).slice(0, 12);
+  const km = st.obs && st.board.lat != null ? dist(st.obs.lat, st.obs.lon, st.board.lat, st.board.lon) / 1000 : 5;
+  const items = boardRank(st.board.list, now, { km, fetchedAt: st.board.fetchedAt, track: liveTrack, windowMin: 30 }).slice(0, 12);
   st.boardItems = items;
-  const key = items.map((f) => f.number + Math.round((f.time - now) / 60000) + !!boardMatch(f)).join();
+  const key = items.map((f) => f.number + Math.round((f.wheels - now) / 60000) + f.verdict + !!boardMatch(f)).join();
   if (key === lastBoardKey) return;
   lastBoardKey = key;
-  $('board-msg').textContent = `${st.boardNote} · ${items.length ? 'movements within 20 min of now:' : 'nothing within 20 min of now.'}`;
+  $('board-msg').textContent = `${st.boardNote} · ${items.length ? 'most likely to be in the sky near you right now first:' : 'nothing taking off or landing within 30 min of now.'}`;
   $('board-btn').textContent = 'Refresh airport board';
   $('board').innerHTML = items.map((f, i) => {
-    const mins = Math.round((f.time - now) / 60000);
-    const when = f.dir === 'arr' ? (mins <= 0 ? `landed ${-mins} min ago` : `lands in ${mins} min`) : (mins <= 0 ? `took off ${-mins} min ago` : `departs in ${mins} min`);
-    const sub = [f.dir === 'arr' ? `from ${f.other ?? '?'}` : `to ${f.other ?? '?'}`, f.number, f.model, f.airline, f.runway && `rwy ${f.runway}`,
-      f.timeKind !== 'runway' ? `${f.timeKind} time` : null].filter(Boolean).join(' · ');
+    const mins = Math.round((f.wheels - now) / 60000);
+    const when = f.dir === 'arr' ? (mins <= 0 ? `landed ~${-mins} min ago` : `lands in ~${mins} min`) : (mins <= 0 ? `took off ~${-mins} min ago` : `takes off in ~${mins} min`);
+    const sub = [f.dir === 'arr' ? `from ${f.other ?? '?'}` : `to ${f.other ?? '?'}`, f.number, f.model, f.airline, f.runway && `rwy ${f.runway}`].filter(Boolean).join(' · ');
     const tag = boardMatch(f) ? ' <span class="tag">on radar</span>' : '';
-    return `<li><button data-i="${i}"><span class="txt"><span class="r">${esc(f.reg ?? f.number ?? '?')}${tag}</span>` +
-      `<span class="sub">${esc(when)} · ${esc(sub)}</span></span></button></li>`;
+    return `<li class="${f.verdict}"><button data-i="${i}"><span class="txt"><span class="r">${esc(f.reg ?? f.number ?? '?')}${tag}${verdictTag(f)}</span>` +
+      `<span class="sub">${esc(when)} · ${esc(sub)}</span><span class="sub why">${esc(f.why)}</span></span></button></li>`;
   }).join('');
 }
 $('board').addEventListener('click', (e) => {
@@ -298,7 +307,7 @@ $('board').addEventListener('click', (e) => {
   const live = boardMatch(f);
   const ac = live ? { ...live, reg: live.reg ?? f.reg } :
     { hex: f.hex ?? '', reg: f.reg, type: null, desc: f.model, call: f.call, op: f.airline, altFt: null, ground: false };
-  choose(ac, null, 'board');
+  choose(ac, null, 'board', null, f);
 });
 
 let lastListKey = '';
@@ -503,23 +512,28 @@ async function loadPhotoBoard(auto, check = true) {
   $('p-board-btn').disabled = true;
   try {
     const b = await fetchBoardAt(ap.icao, ph.t, tz);
-    ph.board = ph.boardBase = boardNow(b.list, ph.t, 30).slice(0, 15);
-    msg.textContent = `${auto ? 'Nothing low near you in the flight history, so here\'s the airport board. ' : ''}${ap.name}${b.cached ? ' (saved copy, no credits used)' : ''}: ${ph.board.length ? 'movements within 30 min of your photo, closest in time first.' : 'nothing within 30 min of your photo.'}`;
+    const km = ap.lat != null ? dist(ph.place.lat, ph.place.lon, ap.lat, ap.lon) / 1000 : 5;
+    ph.board = ph.boardBase = boardRank(b.list, ph.t, { km, fetchedAt: b.fetchedAt, track: histTrack, windowMin: 40 }).slice(0, 15);
+    msg.textContent = `${auto ? 'Nothing low near you in the flight history, so here\'s the airport board. ' : ''}${ap.name}${b.cached ? ' (saved copy, no credits used)' : ''}: ${ph.board.length ? `most likely first (you were ${km.toFixed(1)} km from the airport; take-offs and landings timed for that).` : 'nothing took off or landed within 40 min of your photo.'}`;
     if (ph.vision) applyVision(); else renderPhotoBoard();
     if (check) photoCheck();
   } catch (e) { msg.textContent = `Board not available: ${e.message}`; }
   finally { $('p-board-btn').disabled = false; }
 }
+const inHist = (f) => (ph.all ?? []).find((c) => (f.hex && c.ac.hex === f.hex) || (f.reg && c.ac.reg === f.reg) || (f.call && c.ac.call && c.ac.call.replace(/\s/g, '') === f.call.replace(/\s/g, '')));
+// What adsb.fi's history saw of a board flight within 2 min of the photo (further off in time says little).
+function histTrack(f) {
+  const h = inHist(f);
+  if (!h || Math.abs(h.ac.dt ?? 0) > 120) return null;
+  return { ground: !!h.ac.ground && (h.ac.gs ?? 0) < 60, d: h.d };
+}
 function renderPhotoBoard() {
   if (!ph.board) return;
-  const inHist = (f) => (ph.all ?? []).find((c) => (f.hex && c.ac.hex === f.hex) || (f.reg && c.ac.reg === f.reg) || (f.call && c.ac.call && c.ac.call.replace(/\s/g, '') === f.call.replace(/\s/g, '')));
   $('p-board').innerHTML = ph.board.map((f, i) => {
-    const mins = Math.round((f.time - ph.t) / 60000);
-    const when = `${f.dir === 'arr' ? 'landed' : 'took off'} ${mins === 0 ? 'at that time' : mins < 0 ? `${-mins} min before` : `${mins} min after`}`;
-    const sub = [f.dir === 'arr' ? `from ${f.other ?? '?'}` : `to ${f.other ?? '?'}`, f.number, f.model, f.airline, f.timeKind !== 'runway' ? `${f.timeKind} time` : null].filter(Boolean).join(' · ');
+    const sub = [f.dir === 'arr' ? `from ${f.other ?? '?'}` : `to ${f.other ?? '?'}`, f.number, f.model, f.airline].filter(Boolean).join(' · ');
     const h = inHist(f), hdt = h?.ac.dt ?? 0;
     const tag = h ? ` <span class="tag">tracked ${Math.abs(hdt) < 60 ? 'at that time' : `${Math.round(Math.abs(hdt) / 60)} min ${hdt > 0 ? 'after' : 'before'}`}, ${(h.d / 1000).toFixed(0)} km ${compass(h.az)}</span>` : '';
-    return `<li><button data-i="${i}"><span class="txt"><span class="r">${esc(f.reg ?? f.number ?? '?')}${tag}${matchTag(f)}</span><span class="sub">${esc(when)} · ${esc(sub)}</span></span></button></li>`;
+    return `<li class="${f.verdict}"><button data-i="${i}"><span class="txt"><span class="r">${esc(f.reg ?? f.number ?? '?')}${verdictTag(f)}${tag}${matchTag(f)}</span><span class="sub">${esc(sub)}</span><span class="sub why">${esc(f.why)}</span></span></button></li>`;
   }).join('');
 }
 $('p-board').addEventListener('click', (e) => {
@@ -527,7 +541,8 @@ $('p-board').addEventListener('click', (e) => {
   const f = i != null && ph.board?.[i];
   if (!f) return;
   const ac = { hex: f.hex ?? '', reg: f.reg, type: null, desc: f.model, call: f.call, op: f.airline, altFt: null, ground: false };
-  choose(ac, null, 'photo', visionOk(f) ? photoExtra('airport board + photo check', +(0.3 + 0.5 * ph.vision.scores[f.vid] * strengthOf(ph.vision)).toFixed(2)) : photoExtra('airport board', 0.3));
+  const base = Math.min(0.7, 0.15 + 0.55 * f.p);
+  choose(ac, null, 'photo', visionOk(f) ? photoExtra('airport board + photo check', +Math.min(0.95, base + 0.4 * ph.vision.scores[f.vid] * strengthOf(ph.vision)).toFixed(2)) : photoExtra('airport board', +base.toFixed(2)), f);
 });
 
 // Photo check: send the photo and the candidates to Gemini (via the relay), then nudge the lists so the ones
@@ -556,13 +571,25 @@ async function photoCheck() {
     if (ph.visionKey === key) { box.textContent = `Photo check unavailable: ${e.message}`; ph.visionKey = ''; }
   }
 }
+// What the photo check thinks it sees, each with its own confidence, e.g. type high, airline low.
+const confWord = (x) => (x >= 0.75 ? 'high' : x >= 0.45 ? 'medium' : 'low');
+function visionCard(v, k) {
+  const row = (what, val, conf) => {
+    const known = val && val !== 'unknown';
+    return `<div class="vrow"><span class="vk">${what}</span><span class="vv">${esc(known ? val : 'can\'t tell')}</span>` +
+      `<span class="vc ${confWord(known ? conf : 0)}">${confWord(known ? conf : 0)} · ${Math.round((known ? conf : 0) * 100)}%</span>` +
+      `<span class="bar"><i style="width:${Math.round((known ? conf : 0) * 100)}%"></i></span></div>`;
+  };
+  return `<div class="vcard"><b>Photo check</b>${row('Type', v.aircraftType, v.typeConfidence)}${row('Airline', v.airline, v.airlineConfidence)}` +
+    `<div class="vrow"><span class="vk">Reg</span><span class="vv">${esc(v.registration || 'not readable')}</span></div>` +
+    (v.features ? `<p class="small">Clues: ${esc(v.features)}</p>` : '') +
+    `<p class="small">${k > 0 ? 'Lists below reordered to match.' : 'Not sure enough to reorder anything.'}${v.model ? ` (${esc(v.model)})` : ''}</p></div>`;
+}
 function applyVision() {
   const v = ph.vision, k = strengthOf(v);
   ph.sky = rerank(ph.skyBase, scoreOf, k);
   if (ph.boardBase) ph.board = rerank(ph.boardBase, scoreOf, k);
-  const seen = [v.airline !== 'unknown' && v.airlineConfidence >= 0.4 ? v.airline : null, v.typeConfidence >= 0.4 ? v.aircraftType : null].filter(Boolean).join(' · ');
-  const reg = v.registration ? ` Reg on the photo looks like ${v.registration}.` : '';
-  $('p-vision').textContent = `Photo check: ${seen ? `looks like ${seen}.` : 'can\'t make out the airline or type.'}${reg} ${k > 0 ? 'Lists reordered to match.' : 'Not sure enough to reorder anything.'}`;
+  $('p-vision').innerHTML = visionCard(v, k);
   const bm = $('p-board-msg');
   bm.textContent = bm.textContent.replace(/closest in time first(, then by the photo check)?\./, k > 0 && ph.boardBase ? 'closest in time first, then by the photo check.' : 'closest in time first.');
   renderPhotoList();
@@ -571,8 +598,8 @@ function applyVision() {
 
 // ---------- confirm ----------
 // extra (photo afterwards): { photo, seenAt, lat, lon, matchConfidence, matchSource }
-async function choose(ac, c, method, extra = null) {
-  st.chosen = { ac, c, method, extra, details: undefined };
+async function choose(ac, c, method, extra = null, flight = null) {
+  st.chosen = { ac, c, method, extra, flight, details: undefined };
   st.photo = extra?.photo ?? null;
   $('c-notes').value = '';
   $('c-photo').value = '';
@@ -602,6 +629,10 @@ function renderConfirm() {
   const x = st.chosen.extra;
   if (x) lines.push(`Seen ${new Date(x.seenAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })} · matched from ${x.matchSource}`);
   $('c-info').innerHTML = lines.filter(Boolean).map((l) => `<p>${esc(l)}</p>`).join('');
+  const geek = geekLines({ reg: details?.reg ?? ac.reg, code: details?.icao ?? ac.type, model: details?.type ?? ac.desc ?? st.chosen.flight?.model,
+    ac: { ...ac, hex: ac.hex || details?.hex }, flight: st.chosen.flight, alt: c?.altFt ?? ac.altFt, distM: c?.d ?? null });
+  $('c-geek').hidden = !geek.length;
+  $('c-geek-list').innerHTML = geek.map((l) => `<li>${esc(l)}</li>`).join('');
   const img = $('c-img');
   if (st.photo) { img.src = URL.createObjectURL(st.photo); img.hidden = false; $('c-img-note').textContent = 'Your photo'; }
   else { img.hidden = true; img.removeAttribute('src'); $('c-img-note').textContent = ''; }

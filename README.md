@@ -46,7 +46,18 @@ The adsb.lol key box under My log is optional. If you paste a free key from http
 
 ## Airport board (for low planes)
 
-"Check airport arrivals and departures" lists what landed or took off at your airport within 20 minutes of now, with registrations, from [AeroDataBox](https://aerodatabox.com) via RapidAPI (free BASIC plan: 400 units a month, 2 per board). The relay caches each board for 45 minutes and the phone caches it too. It uses the nearest airport (about 3,200 worldwide), or the ICAO code you set under My log.
+"Check airport arrivals and departures" lists what landed or took off at your airport within 30 minutes of now, with registrations, from [AeroDataBox](https://aerodatabox.com) via RapidAPI (free BASIC plan: 400 units a month, 2 per board). The relay caches each board for 45 minutes and the phone caches it too. It uses the nearest airport (about 3,200 worldwide), or the ICAO code you set under My log.
+
+**How the board is ordered** (`boardRank` in `geo.js`, same rules on the Photo tab with the photo's time):
+- Board times are gate times. A departure's wheels-up is taken as pushback + ~14 min, an arrival's touchdown as on-block − ~6 min. A real runway time beats both; a bare timetable time is treated as very rough (±15 min).
+- A departure is only in the sky after wheels-up, and only near you for a few minutes after (it climbs away at ~5 km a minute). One that took off later was still on the ground; one that took off 20+ min before is long gone.
+- An arrival is only in the sky before touchdown. One that had landed is on the ground; one landing much later is still far out (~4.5 km a minute on approach).
+- The further you are from the airport, the further from wheels time it would pass you.
+- Status when the board was fetched is a hard limit: still "Boarding" then means not airborne before then; "Arrived" means on the ground.
+- If the live feed (or the photo history) saw the flight: on the ground = very unlikely, within 15 km of you = very likely, 40+ km away = unlikely.
+Each row gets likely / possible / unlikely and a one-line reason; unlikely rows are dimmed but never hidden.
+
+Tapping a plane shows a **Geek corner** (`facts.js`): type facts (first flight, size, seats, engines, a bit of trivia) for ~40 common types, the country from the registration prefix, the transponder address, what it was doing when seen, and the flight/runway from the board. All static: no API calls.
 
 The RapidAPI key is a secret on the relay called `RAPIDAPI_KEY`, never in the app or this repo. It's set on Vercel (Project, Settings, Environment Variables).
 
