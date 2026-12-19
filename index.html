@@ -15,13 +15,14 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=14">
+<link rel="stylesheet" href="style.css?v=16">
 </head>
 <body>
 <header>
   <h1>Skyscanner</h1>
   <nav>
     <a href="#spot" id="nav-spot">Spot</a>
+    <a href="#photo" id="nav-photo">Photo</a>
     <a href="#log" id="nav-log">My log</a>
   </nav>
 </header>
@@ -36,6 +37,7 @@
     <h2>Point at a plane. Get its registration.</h2>
     <p>Uses your location, compass and live ADS-B data to work out which aircraft you're looking at.</p>
     <button id="start" class="big">Start spotting</button>
+    <a href="#photo" class="btn ghost-link">Missed one? Identify it from a photo</a>
     <p class="small">You'll be asked for location and motion access. Works best added to your Home Screen: Share, then Add to Home Screen.</p>
   </section>
 
@@ -64,6 +66,35 @@
       <button>Next</button>
     </form>
     <p class="small" id="credit"></p>
+  </section>
+
+  <section id="view-photo" class="view" hidden>
+    <h2>Identify from a photo</h2>
+    <p>Pick a photo you took of a plane. The app finds which aircraft were near you at that moment, using adsb.fi's flight history.</p>
+    <p class="small">In the photo picker, tap <b>Options</b> and turn on <b>Location</b>, or Safari strips where you were from the photo. History lags up to 30 minutes, and anything the free feeds didn't see live isn't in it either: try the airport board for those.</p>
+    <label class="btn"><input type="file" accept="image/*" id="p-file" hidden>Choose photo</label>
+    <img id="p-img" alt="Your photo" hidden>
+    <div id="p-meta" hidden>
+      <div class="row">
+        <label class="field">When<input type="datetime-local" id="p-time" step="1"></label>
+      </div>
+      <div class="row">
+        <label class="field">Where (lat, lon)<input id="p-place" inputmode="decimal" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="51.4700, -0.4543"></label>
+      </div>
+      <div class="row"><button type="button" id="p-here" class="ghost">Use where I am now</button><button type="button" id="p-go">Find planes</button></div>
+      <p class="small" id="p-info"></p>
+    </div>
+    <p class="small" id="p-msg" aria-live="polite"></p>
+    <ul id="p-list" class="list ref"></ul>
+    <section id="p-board-box" class="board" hidden>
+      <button id="p-board-btn" class="ghost">Not there? Check the airport board at that time</button>
+      <p class="small" id="p-board-msg"></p>
+      <ul id="p-board" class="list"></ul>
+    </section>
+    <form id="p-manual" class="row" hidden>
+      <input id="p-manual-reg" placeholder="Can read the reg? e.g. G-EUPT" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false">
+      <button>Next</button>
+    </form>
   </section>
 
   <section id="view-confirm" class="view" hidden>
@@ -106,6 +137,6 @@
   </div>
 </div>
 
-<script type="module" src="app.js?v=14"></script>
+<script type="module" src="app.js?v=16"></script>
 </body>
 </html>

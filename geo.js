@@ -188,3 +188,24 @@ export function boardNow(board, now, windowMin = 20) {
   return board.filter((f) => f.time != null && Math.abs(f.time - now) <= windowMin * 60000)
     .sort((a, b) => Math.abs(a.time - now) - Math.abs(b.time - now));
 }
+
+/**
+ * Rank aircraft for a photo taken afterwards. dir = the compass heading the camera faced (iPhones save it
+ * in the photo), or null. With a heading: closest to that bearing wins, distance as a tie-break. Without:
+ * closest to you wins. Planes on the ground go below airborne ones (spotters shoot the sky). confidence (0..1) on each = how clearly it beats the next one.
+ */
+export function photoRank(sky, dir = null) {
+  const list = sky.filter((s) => s.el > -1).map((s) => {
+    const off = dir == null ? null : Math.abs(diff(s.az, dir));
+    const score = (off ?? 0) + (s.d / 1000) * (dir == null ? 1 : 0.3) + (s.ac.ground ? 15 : 0) + Math.min(10, (s.ac.histAgeS ?? s.ac.ageS ?? 0) / 10);
+    return { ...s, off, score };
+  }).sort((a, b) => a.score - b.score);
+  list.forEach((c, i) => {
+    const next = list[i === 0 ? 1 : 0];
+    const margin = next ? next.score - c.score : 20;
+    let conf = Math.max(0.05, Math.min(0.95, 0.35 + margin / 15));
+    if (c.off != null && c.off > 25) conf *= 0.5;
+    c.confidence = +conf.toFixed(2);
+  });
+  return list;
+}

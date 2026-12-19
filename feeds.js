@@ -1,4 +1,4 @@
-import { parseBoard, parseFeed, parseOpenSky } from './geo.js?v=14';
+import { parseBoard, parseFeed, parseOpenSky } from './geo.js?v=16';
 
 // The ADS-B feeds don't allow browser (CORS) requests, so the app talks to a small relay on
 // Vercel (api/relay.js + relay/core.js) that asks every feed at once and merges whatever answers.
@@ -122,4 +122,40 @@ export async function fetchBoard(icao, fresh = false) {
   if (!r.ok) throw new Error(body.error);
   try { localStorage.setItem(ck, JSON.stringify(body)); } catch {}
   return { ...body, list: parseBoard(body), cached: r.headers.get('X-Board-Cache') === 'hit' };
+}
+
+/** Every aircraft adsb.fi saw within km of a place at a past time (UTC ms), via the relay. Same shape as fetchNearby's list. */
+export async function fetchHistory(lat, lon, t, km = 40) {
+  let r;
+  try {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 45000); // the relay downloads ~8 MB per half hour of history
+    try { r = await fetch(`${relayUrl()}/history?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&t=${Math.round(t)}&km=${km}`, { signal: ctl.signal }); }
+    finally { clearTimeout(timer); }
+  } catch (e) { throw new Error(e.name === 'AbortError' ? 'history lookup timed out' : 'relay unreachable'); }
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.error || `relay HTTP ${r.status}`);
+  return { list: parseFeed(body), files: body.files ?? [] };
+}
+
+/** Airport board for 1 h either side of a past time. tzMin = the airport's UTC offset (needed over a day ago). */
+export async function fetchBoardAt(icao, t, tzMin) {
+  const ck = `board:${icao}:${Math.round(t / 600000)}`;
+  try { const c = JSON.parse(localStorage.getItem(ck) ?? 'null'); if (c) return { ...c, list: parseBoard(c), cached: true }; } catch {}
+  const r = await get(`${relayUrl()}/board?icao=${icao}&t=${Math.round(t)}${tzMin != null ? `&tz=${tzMin}` : ''}`);
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.error || `Airport board unavailable (relay HTTP ${r.status})`);
+  try { localStorage.setItem(ck, JSON.stringify(body)); } catch {}
+  return { ...body, list: parseBoard(body), cached: r.headers.get('X-Board-Cache') === 'hit' };
+}
+
+const photoCache = new Map();
+/** A reference photo of this exact airframe (planespotters.net): { thumb, link, by } or null. */
+export function refPhoto(reg) {
+  if (!reg) return Promise.resolve(null);
+  if (!photoCache.has(reg)) {
+    photoCache.set(reg, get(`${relayUrl()}/photo?reg=${encodeURIComponent(reg)}`)
+      .then((r) => (r.ok ? r.json() : null)).then((b) => (b?.thumb ? b : null)).catch(() => null));
+  }
+  return photoCache.get(reg);
 }

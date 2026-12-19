@@ -1,5 +1,5 @@
 // Vercel function entry for the Skyscanner relay. Logic lives in relay/core.js.
-// vercel.json rewrites /near, /aircraft/:id, /board and /test here.
+// vercel.json rewrites /near, /aircraft/:id, /board, /history, /photo and /test here.
 import { handle } from '../relay/core.js';
 
 const memo = new Map(); // survives between requests while the function instance stays warm
