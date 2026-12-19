@@ -1,4 +1,4 @@
-import { parseBoard, parseFeed, parseOpenSky } from './geo.js?v=18';
+import { parseBoard, parseFeed, parseOpenSky } from './geo.js?v=19';
 
 // The ADS-B feeds don't allow browser (CORS) requests, so the app talks to a small relay on
 // Vercel (api/relay.js + relay/core.js) that asks every feed at once and merges whatever answers.
@@ -160,4 +160,17 @@ export function refPhoto(reg) {
       .then((r) => (r.ok ? r.json() : null)).then((b) => (b?.thumb ? b : null)).catch(() => null));
   }
   return photoCache.get(reg);
+}
+
+/** Photo check via the relay (Gemini). images = base64 JPEGs, candidates = [{ id, airline, model }]. */
+export async function fetchVision(images, candidates) {
+  let r;
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 60000);
+  try {
+    r = await fetch(`${relayUrl()}/vision`, { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ images, candidates }) });
+  } catch (e) { throw new Error(e.name === 'AbortError' ? 'timed out' : 'relay unreachable'); } finally { clearTimeout(timer); }
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.error || `relay HTTP ${r.status}`);
+  return body;
 }

@@ -1,9 +1,10 @@
-import { boardNow, cameraDirection, diff, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=18';
-import { readExif } from './exif.js?v=18';
-import { loadAirports } from './airports.js?v=18';
-import { cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchNearby, fetchOpenSky, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=18';
-import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=18';
-import { account, signIn, signOut, sync, syncState } from './sync.js?v=18';
+import { boardNow, cameraDirection, diff, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=19';
+import { readExif } from './exif.js?v=19';
+import { photoImages, rerank, strengthOf } from './vision.js?v=19';
+import { loadAirports } from './airports.js?v=19';
+import { cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchNearby, fetchOpenSky, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=19';
+import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=19';
+import { account, signIn, signOut, sync, syncState } from './sync.js?v=19';
 
 {
 const $ = (id) => document.getElementById(id);
@@ -345,15 +346,15 @@ $('manual').addEventListener('submit', (e) => {
 // Read the photo's time, place and camera heading (EXIF), ask the relay what adsb.fi saw near there at that
 // moment, and rank by the heading when the photo has one. Each candidate shows a reference photo of that
 // exact airframe so you can check the livery against your shot.
-const ph = { file: null, small: null, exif: null, t: null, place: null, sky: [], all: [], list: [], board: null };
+const ph = { file: null, small: null, exif: null, t: null, place: null, sky: [], all: [], list: [], board: null, skyBase: [], boardBase: null, imgs: null, vision: null, visionKey: '' };
 const pad = (n) => String(n).padStart(2, '0');
 const toLocalInput = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
 function resetPhoto() {
-  Object.assign(ph, { file: null, small: null, exif: null, t: null, place: null, sky: [], all: [], list: [], board: null });
+  Object.assign(ph, { file: null, small: null, exif: null, t: null, place: null, sky: [], all: [], list: [], board: null, skyBase: [], boardBase: null, imgs: null, vision: null, visionKey: '' });
   $('p-file').value = '';
   $('p-img').hidden = true; $('p-img').removeAttribute('src');
   $('p-meta').hidden = true; $('p-manual').hidden = true; $('p-board-box').hidden = true;
-  $('p-msg').textContent = ''; $('p-list').innerHTML = ''; $('p-board').innerHTML = ''; $('p-board-msg').textContent = '';
+  $('p-msg').textContent = ''; $('p-vision').textContent = ''; $('p-list').innerHTML = ''; $('p-board').innerHTML = ''; $('p-board-msg').textContent = '';
 }
 function parsePlace(s) {
   const m = /^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/.exec(s ?? '');
@@ -371,6 +372,7 @@ $('p-file').addEventListener('change', async (e) => {
   $('p-img').src = URL.createObjectURL(f); $('p-img').hidden = false;
   try { ph.exif = readExif(new Uint8Array(await f.slice(0, 4 * 1024 * 1024).arrayBuffer())); } catch { ph.exif = null; }
   try { ph.small = await shrinkPhoto(f); } catch { ph.small = f; }
+  ph.imgs = photoImages(f).catch(() => null); // for the photo check (Gemini): full frame + crop round the plane
   const x = ph.exif ?? {};
   const notes = [];
   ph.t = x.time ?? null;
@@ -418,14 +420,14 @@ async function findPlanes() {
   const msg = $('p-msg');
   msg.textContent = 'Looking up flight history…';
   $('p-go').disabled = true; $('p-list').innerHTML = '';
-  ph.board = null; $('p-board').innerHTML = ''; $('p-board-msg').textContent = '';
+  ph.board = null; ph.boardBase = null; ph.vision = null; $('p-board').innerHTML = ''; $('p-board-msg').textContent = ''; $('p-vision').textContent = '';
   $('p-board-box').hidden = false;
   try {
     const { list } = await fetchHistory(ph.place.lat, ph.place.lon, ph.t, 40);
     const obs = { lat: ph.place.lat, lon: ph.place.lon, altM: ph.place.altM ?? 0 };
     const dir = ph.exif?.dir ?? null;
     ph.all = photoRank(skyPositions(obs, list.map((a) => ({ ...a, ageS: 0, histAgeS: a.ageS }))), dir);
-    ph.sky = ph.all.slice(0, 10);
+    ph.sky = ph.skyBase = ph.all.slice(0, 10);
     msg.textContent = ph.sky.length
       ? `${ph.sky.length} aircraft adsb.fi saw near you around ${new Date(ph.t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. Most likely first: tap the one in your photo.`
       : 'adsb.fi saw nothing within 40 km in the 10 minutes either side. The free feeds can\'t hear low planes everywhere (Tenerife South\'s runway is a blind spot), so try the airport board, or type the reg.';
@@ -439,8 +441,9 @@ async function findPlanes() {
     const close = ph.all.some((c) => c.d < 15000 && Math.abs(c.ac.dt ?? 0) <= 120);
     if (!close && !ph.board) {
       const ap = nearestAirport(await loadAirports(), ph.place.lat, ph.place.lon, 15);
-      if (ap) loadPhotoBoard(true);
+      if (ap) await loadPhotoBoard(true, false);
     }
+    photoCheck();
   } catch (e) {
     msg.textContent = `History lookup failed: ${e.message}`;
   } finally { $('p-go').disabled = false; }
@@ -461,7 +464,7 @@ function renderPhotoList() {
     // Patchy coverage: worked out from a fix minutes away (e.g. first picked up climbing out after take-off).
     const dt = a.dt ?? 0;
     const est = Math.abs(dt) >= 60 ? `estimated: ${dt > 0 ? 'first seen' : 'last seen'} ${Math.round(Math.abs(dt) / 60)} min ${dt > 0 ? 'after' : 'before'} your photo` : '';
-    const conf = i === 0 && c.confidence >= 0.6 ? ' <span class="conf">likely</span>' : '';
+    const conf = (i === 0 && c.confidence >= 0.6 ? ' <span class="conf">likely</span>' : '') + matchTag(c);
     return `<li><button data-i="${i}">${img}<span class="txt"><span class="r">${esc(label(a))}${conf}</span>` +
       `<span class="sub">${esc(sub)}</span><span class="sub">${esc(where)}</span>${est ? `<span class="sub">${esc(est)}</span>` : ''}${credit}</span></button></li>`;
   }).join('');
@@ -473,7 +476,7 @@ $('p-list').addEventListener('click', (e) => {
   if (e.target.closest('a')) return; // photo credit link
   const i = e.target.closest('button')?.dataset.i;
   const c = i != null && ph.sky[i];
-  if (c) choose(c.ac, c, 'photo', photoExtra('adsb.fi history', c.confidence));
+  if (c) choose(c.ac, c, 'photo', photoExtra(visionOk(c) ? 'adsb.fi history + photo check' : 'adsb.fi history', visionOk(c) ? Math.min(0.95, c.confidence + 0.3) : c.confidence));
 });
 $('p-manual').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -486,7 +489,7 @@ $('p-manual').addEventListener('submit', (e) => {
 
 // Airport board at the photo's time: for scheduled flights the free feeds missed. 2 AeroDataBox units a lookup.
 $('p-board-btn').addEventListener('click', () => loadPhotoBoard(false));
-async function loadPhotoBoard(auto) {
+async function loadPhotoBoard(auto, check = true) {
   if (!readInputs()) return;
   const msg = $('p-board-msg');
   const list = await loadAirports();
@@ -500,27 +503,69 @@ async function loadPhotoBoard(auto) {
   $('p-board-btn').disabled = true;
   try {
     const b = await fetchBoardAt(ap.icao, ph.t, tz);
-    ph.board = boardNow(b.list, ph.t, 30).slice(0, 15);
-    const inHist = (f) => (ph.all ?? []).find((c) => (f.hex && c.ac.hex === f.hex) || (f.reg && c.ac.reg === f.reg) || (f.call && c.ac.call && c.ac.call.replace(/\s/g, '') === f.call.replace(/\s/g, '')));
+    ph.board = ph.boardBase = boardNow(b.list, ph.t, 30).slice(0, 15);
     msg.textContent = `${auto ? 'Nothing low near you in the flight history, so here\'s the airport board. ' : ''}${ap.name}${b.cached ? ' (saved copy, no credits used)' : ''}: ${ph.board.length ? 'movements within 30 min of your photo, closest in time first.' : 'nothing within 30 min of your photo.'}`;
-    $('p-board').innerHTML = ph.board.map((f, i) => {
-      const mins = Math.round((f.time - ph.t) / 60000);
-      const when = `${f.dir === 'arr' ? 'landed' : 'took off'} ${mins === 0 ? 'at that time' : mins < 0 ? `${-mins} min before` : `${mins} min after`}`;
-      const sub = [f.dir === 'arr' ? `from ${f.other ?? '?'}` : `to ${f.other ?? '?'}`, f.number, f.model, f.airline, f.timeKind !== 'runway' ? `${f.timeKind} time` : null].filter(Boolean).join(' · ');
-      const h = inHist(f), hdt = h?.ac.dt ?? 0;
-      const tag = h ? ` <span class="tag">tracked ${Math.abs(hdt) < 60 ? 'at that time' : `${Math.round(Math.abs(hdt) / 60)} min ${hdt > 0 ? 'after' : 'before'}`}, ${(h.d / 1000).toFixed(0)} km ${compass(h.az)}</span>` : '';
-      return `<li><button data-i="${i}"><span class="txt"><span class="r">${esc(f.reg ?? f.number ?? '?')}${tag}</span><span class="sub">${esc(when)} · ${esc(sub)}</span></span></button></li>`;
-    }).join('');
+    if (ph.vision) applyVision(); else renderPhotoBoard();
+    if (check) photoCheck();
   } catch (e) { msg.textContent = `Board not available: ${e.message}`; }
   finally { $('p-board-btn').disabled = false; }
+}
+function renderPhotoBoard() {
+  if (!ph.board) return;
+  const inHist = (f) => (ph.all ?? []).find((c) => (f.hex && c.ac.hex === f.hex) || (f.reg && c.ac.reg === f.reg) || (f.call && c.ac.call && c.ac.call.replace(/\s/g, '') === f.call.replace(/\s/g, '')));
+  $('p-board').innerHTML = ph.board.map((f, i) => {
+    const mins = Math.round((f.time - ph.t) / 60000);
+    const when = `${f.dir === 'arr' ? 'landed' : 'took off'} ${mins === 0 ? 'at that time' : mins < 0 ? `${-mins} min before` : `${mins} min after`}`;
+    const sub = [f.dir === 'arr' ? `from ${f.other ?? '?'}` : `to ${f.other ?? '?'}`, f.number, f.model, f.airline, f.timeKind !== 'runway' ? `${f.timeKind} time` : null].filter(Boolean).join(' · ');
+    const h = inHist(f), hdt = h?.ac.dt ?? 0;
+    const tag = h ? ` <span class="tag">tracked ${Math.abs(hdt) < 60 ? 'at that time' : `${Math.round(Math.abs(hdt) / 60)} min ${hdt > 0 ? 'after' : 'before'}`}, ${(h.d / 1000).toFixed(0)} km ${compass(h.az)}</span>` : '';
+    return `<li><button data-i="${i}"><span class="txt"><span class="r">${esc(f.reg ?? f.number ?? '?')}${tag}${matchTag(f)}</span><span class="sub">${esc(when)} · ${esc(sub)}</span></span></button></li>`;
+  }).join('');
 }
 $('p-board').addEventListener('click', (e) => {
   const i = e.target.closest('button')?.dataset.i;
   const f = i != null && ph.board?.[i];
   if (!f) return;
   const ac = { hex: f.hex ?? '', reg: f.reg, type: null, desc: f.model, call: f.call, op: f.airline, altFt: null, ground: false };
-  choose(ac, null, 'photo', photoExtra('airport board', 0.3));
+  choose(ac, null, 'photo', visionOk(f) ? photoExtra('airport board + photo check', +(0.3 + 0.5 * ph.vision.scores[f.vid] * strengthOf(ph.vision)).toFixed(2)) : photoExtra('airport board', 0.3));
 });
+
+// Photo check: send the photo and the candidates to Gemini (via the relay), then nudge the lists so the ones
+// that match the livery and type go up. A vague answer moves nothing; nothing is ever removed.
+const scoreOf = (x) => (ph.vision && x.vid ? ph.vision.scores[x.vid] : undefined);
+const visionOk = (x) => strengthOf(ph.vision) > 0 && (scoreOf(x) ?? 0) >= 0.7;
+const matchTag = (x) => (visionOk(x) ? ' <span class="conf">photo match</span>' : '');
+async function photoCheck() {
+  const cands = [];
+  ph.skyBase.forEach((c, i) => { c.vid = `h${i}`; cands.push({ id: c.vid, airline: c.ac.op ?? c.ac.call ?? '', model: c.ac.desc ?? c.ac.type ?? '' }); });
+  (ph.boardBase ?? []).forEach((f, i) => { f.vid = `b${i}`; cands.push({ id: f.vid, airline: f.airline ?? '', model: f.model ?? '' }); });
+  if (cands.length < 2) return;
+  const key = JSON.stringify(cands);
+  if (key === ph.visionKey) return;
+  ph.visionKey = key;
+  const box = $('p-vision');
+  const imgs = await ph.imgs;
+  if (!imgs) { box.textContent = 'Photo check: couldn\'t read the photo.'; return; }
+  box.textContent = `Photo check: looking at the livery and type${imgs.cropped ? ' (zoomed in on the plane)' : ''}… can take up to 30 s.`;
+  try {
+    const v = await fetchVision(imgs.images, cands);
+    if (ph.visionKey !== key) return; // a newer search started meanwhile
+    ph.vision = v;
+    applyVision();
+  } catch (e) {
+    if (ph.visionKey === key) { box.textContent = `Photo check unavailable: ${e.message}`; ph.visionKey = ''; }
+  }
+}
+function applyVision() {
+  const v = ph.vision, k = strengthOf(v);
+  ph.sky = rerank(ph.skyBase, scoreOf, k);
+  if (ph.boardBase) ph.board = rerank(ph.boardBase, scoreOf, k);
+  const seen = [v.airline !== 'unknown' && v.airlineConfidence >= 0.4 ? v.airline : null, v.typeConfidence >= 0.4 ? v.aircraftType : null].filter(Boolean).join(' · ');
+  const reg = v.registration ? ` Reg on the photo looks like ${v.registration}.` : '';
+  $('p-vision').textContent = `Photo check: ${seen ? `looks like ${seen}.` : 'can\'t make out the airline or type.'}${reg} ${k > 0 ? 'Lists reordered to match.' : 'Not sure enough to reorder anything.'}`;
+  renderPhotoList();
+  renderPhotoBoard();
+}
 
 // ---------- confirm ----------
 // extra (photo afterwards): { photo, seenAt, lat, lon, matchConfidence, matchSource }
