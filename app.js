@@ -1,11 +1,11 @@
-import { boardRank, cameraDirection, diff, dist, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=23';
-import { readExif } from './exif.js?v=23';
-import { localScores, noneMatch, photoImages, regHit, rerank, strengthOf } from './vision.js?v=23';
-import { loadAirports } from './airports.js?v=23';
-import { geekLines } from './facts.js?v=23';
-import { cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchAvio, fetchNearby, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=23';
-import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=23';
-import { account, signIn, signOut, sync, syncState } from './sync.js?v=23';
+import { boardRank, cameraDirection, diff, dist, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=24';
+import { readExif } from './exif.js?v=24';
+import { localScores, noneMatch, photoImages, regHit, rerank, strengthOf } from './vision.js?v=24';
+import { loadAirports } from './airports.js?v=24';
+import { geekLines } from './facts.js?v=24';
+import { cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchAvio, fetchNearby, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=24';
+import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=24';
+import { account, signIn, signOut, sync, syncState } from './sync.js?v=24';
 
 {
 const $ = (id) => document.getElementById(id);
@@ -596,7 +596,7 @@ async function photoCheck(force = false) {
   if (key === ph.visionKey && !force) return;
   // Already asked Gemini about this photo (or asking now) and only the candidates changed, e.g. the airport
   // board came in afterwards: score the new ones from that answer here instead of spending another request.
-  if (!force && ph.visionRun) await ph.visionRun.catch(() => {});
+  if (!force && !ph.vision && ph.visionRun) await ph.visionRun.catch(() => {});
   if (!force && ph.vision && ph.visionSent) {
     ph.visionKey = key;
     const sent = ph.visionSent, fresh = cands.filter((c) => sent[c.id] !== JSON.stringify(c));
@@ -609,18 +609,41 @@ async function photoCheck(force = false) {
   const box = $('p-vision');
   const imgs = await ph.imgs;
   if (!imgs) { box.textContent = 'Photo check: couldn\'t read the photo.'; return; }
-  box.textContent = `Photo check: looking at the livery and type${imgs.cropped ? ' (zoomed in on the plane)' : ''}… usually under 10 s.`;
-  const run = fetchVision(imgs.images, cands);
-  ph.visionRun = run;
-  try {
-    const v = await run;
-    if (ph.visionKey !== key) return; // a newer search started meanwhile
+  box.textContent = `Photo check: looking at the livery and type${imgs.cropped ? ' (zoomed in on the plane)' : ''}…`;
+  // Quick model first (a few seconds). If it can't pin the type down and read no reg, a slower, sharper model
+  // has a go in the background and replaces the answer if it's surer. Sure photos cost one request, unsure two.
+  const ask = async (tier) => {
+    const run = fetchVision(imgs.images, cands, tier);
+    ph.visionRun = run;
+    try { return await run; } finally { if (ph.visionRun === run) ph.visionRun = null; }
+  };
+  const use = (v) => {
     ph.vision = { ...v, gemini: v.scores };
     ph.visionSent = Object.fromEntries(cands.map((c) => [c.id, JSON.stringify(c)]));
     applyVision();
+  };
+  const sure = (v) => Math.max(v.typeConfidence ?? 0, v.airlineConfidence ?? 0);
+  const sky = ph.skyBase;
+  let first;
+  try {
+    first = await ask('quick');
+    if (ph.visionKey !== key) return; // a newer search started meanwhile
+    use(first);
   } catch (e) {
     if (ph.visionKey === key) { box.textContent = `Photo check unavailable: ${e.message}`; ph.visionKey = ''; }
-  } finally { if (ph.visionRun === run) ph.visionRun = null; }
+    return;
+  }
+  if ((first.typeConfidence ?? 0) >= 0.6 || first.registration || first.model === 'gemini-3.8-flash') return;
+  box.insertAdjacentHTML('beforeend', '<p class="small" id="p-vision-more">Taking a closer look with a slower model (up to 40 s)…</p>');
+  try {
+    const v = await ask('best');
+    if (ph.skyBase !== sky) return; // a different photo or search by now
+    if (sure(v) >= sure(first)) {
+      use(v);
+      // The board may have come in meanwhile: score its flights from this answer too (no extra request).
+      if (ph.visionKey !== key) { ph.visionKey = ''; photoCheck(); }
+    } else $('p-vision-more')?.remove();
+  } catch { $('p-vision-more')?.remove(); }
 }
 // What the photo check thinks it sees, each with its own confidence, e.g. type high, airline low.
 const confWord = (x) => (x >= 0.75 ? 'high' : x >= 0.45 ? 'medium' : 'low');
@@ -636,7 +659,7 @@ function visionCard(v, k, regMatched = false) {
     (v.features ? `<p class="small">Clues: ${esc(v.features)}</p>` : '') +
     `<p class="small">${regMatched ? `Read the registration ${esc(v.registration)} off the photo: that one's at the top.`
       : noneMatch(v) ? `<b>Looks like none of these.</b> ${esc([v.airline, v.aircraftType].filter((x) => x && x !== 'unknown').join(' ') || 'What it sees')} doesn't fit anything listed${ph.boardBase ? '' : ': try the airport board below'}.`
-      : k > 0 ? 'Lists below reordered to match.' : 'Not sure enough to reorder anything.'}${v.model ? ` (${esc(v.model)})` : ''}</p></div>`;
+      : k > 0 ? 'Lists below reordered to match.' : 'Not sure enough to reorder anything.'}${v.model ? ` (${esc(v.model)}${v.ms ? `, ${Math.round(v.ms / 1000)} s` : ''})` : ''}</p></div>`;
 }
 // A registration read off the photo that matches a candidate beats everything else: straight to the top.
 const toTop = (list, hit) => (hit ? [hit, ...list.filter((x) => x !== hit)] : list);
