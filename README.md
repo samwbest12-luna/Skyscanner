@@ -2,7 +2,7 @@
 
 A plane spotting web app for iPhone. Point your phone at a plane and it works out which aircraft it is, registration included, from your GPS position, compass, tilt and live ADS-B data. Then log the sighting with an optional photo.
 
-It runs in Safari. No app store, no computer. Open https://samwbest12-luna.github.io/Skyscanner/ (capital S), tap **Start spotting**, then add it to your Home Screen with Share, then Add to Home Screen.
+It runs in Safari. No app store, no computer. Open https://sky-delta-gold.vercel.app, tap **Start spotting**, then add it to your Home Screen with Share, then Add to Home Screen.
 
 ## How it works
 
@@ -10,7 +10,7 @@ It runs in Safari. No app store, no computer. Open https://samwbest12-luna.githu
 2. Every 12 s it asks the relay for aircraft within 25 nm. The free community ADS-B feeds block direct browser requests (no CORS), so a small relay fetches them for the phone. The relay asks [adsb.lol](https://adsb.lol), [adsb.fi](https://adsb.fi), [airplanes.live](https://airplanes.live) and adsb.one at once and merges whichever answer. From Vercel, adsb.lol and adsb.fi answer; the other two refuse cloud servers. All feeds are personal, non-commercial use only.
 3. The phone also asks [OpenSky](https://opensky-network.org) directly every 30 s, since it blocks cloud servers. Planes that drop out of coverage, usually low on approach, are kept for 4 minutes as dashed "estimated" tracks, flown on along their last heading, speed and descent rate. Everything that passed within 20 km stays in a 15-minute "Recently near you" list.
 4. Positions are extrapolated for data age, converted to azimuth and elevation in your sky, and ranked by angular miss from where you're pointing. It's shown on a heading-up sky radar. If nothing matches, the nearest aircraft are shown instead.
-5. Tap the match. Details come from [adsbdb.com](https://www.adsbdb.com) via the relay. Sightings, with photos, are stored on the phone in IndexedDB, and you can export them as CSV.
+5. Tap the match. Details come from [adsbdb.com](https://www.adsbdb.com) via the relay. Sightings, with photos, are stored on the phone in IndexedDB, and you can export them as CSV. Sign in under My log and they're also kept in a cloud log (Neon Postgres), shared between your iPhone and iPad.
 
 ## Files
 
@@ -19,11 +19,13 @@ It runs in Safari. No app store, no computer. Open https://samwbest12-luna.githu
 - `exif.js`: reads a photo's time, place and camera heading (JPEG and HEIC). Unit tested.
 - `relay/history.js`: reads adsb.fi's half-hourly history files for photo matching. Unit tested.
 - `airports.js`, `airports.json`: airport list for finding your nearest airport without API calls.
-- `store.js`: IndexedDB log.
+- `store.js`: IndexedDB log (the phone's working copy).
+- `sync.js`: sign-in and two-way sync with the cloud log.
 - `app.js`, `index.html`, `style.css`: UI.
 - `relay/core.js`: the relay logic. `api/relay.js` + `vercel.json` run it on Vercel.
+- `relay/sync-core.js`: accounts and cloud log. `api/sync.js` runs it on Vercel.
 
-Run the tests with `npm test` (Node 20+). No build step.
+Run the tests with `npm test` (Node 20+). No build step. The cloud log test needs `npm i --no-save @electric-sql/pglite` (an in-memory Postgres) and is skipped without it.
 
 When changing any .js or .css file, bump the `?v=` number everywhere (index.html, app.js, feeds.js, airports.js) so phones fetch the new version instead of a cached one.
 
@@ -34,9 +36,9 @@ When changing any .js or .css file, bump the `?v=` number everywhere (index.html
 
 ## The relay
 
-Nothing to set up. The app uses the relay at `https://sky-delta-gold.vercel.app`. That's the Vercel project "sky" (London region), linked to this repo, so every push to `main` redeploys it. Open [/test](https://sky-delta-gold.vercel.app/test) to see which feeds answer from it right now. It only answers the app's own site (`https://samwbest12-luna.github.io`).
+Nothing to set up. The app uses the relay at `https://sky-delta-gold.vercel.app`. That's the Vercel project "sky" (London region), linked to this repo, so every push to `main` redeploys it. Open [/test](https://sky-delta-gold.vercel.app/test) to see which feeds answer from it right now. The same Vercel project serves the app itself, so the app and relay share one address. The old GitHub Pages address (samwbest12-luna.github.io/Skyscanner) just redirects there; Pages can be switched off in the repo settings.
 
-To point your phone at a different Vercel deploy, such as a branch preview, open the app with `?relay=` on the end, for example `https://samwbest12-luna.github.io/Skyscanner/?relay=https://sky-git-mybranch.vercel.app`. Only `*.vercel.app` addresses are accepted.
+To point your phone at a different Vercel deploy, such as a branch preview, open the app with `?relay=` on the end, for example `https://sky-delta-gold.vercel.app/?relay=https://sky-git-mybranch.vercel.app` (sign-in won't carry across to a different address). Only `*.vercel.app` addresses are accepted.
 
 The adsb.lol key box under My log is optional. If you paste a free key from https://www.adsb.lol/mmb, the phone tries adsb.lol directly first and passes the key to the relay too.
 
@@ -45,6 +47,15 @@ The adsb.lol key box under My log is optional. If you paste a free key from http
 "Check airport arrivals and departures" lists what landed or took off at your airport within 20 minutes of now, with registrations, from [AeroDataBox](https://aerodatabox.com) via RapidAPI (free BASIC plan: 400 units a month, 2 per board). The relay caches each board for 45 minutes and the phone caches it too. It uses the nearest airport (about 3,200 worldwide), or the ICAO code you set under My log.
 
 The RapidAPI key is a secret on the relay called `RAPIDAPI_KEY`, never in the app or this repo. It's set on Vercel (Project, Settings, Environment Variables).
+
+## Cloud log (accounts)
+
+Sign in under My log to keep the log online and in step across devices. The phone's IndexedDB stays the working copy, so logging works with no signal; `sync.js` uploads new sightings, deletes and photos, then downloads what other devices changed. It syncs after each change, when the app comes back to the front, when the signal returns and every 5 minutes. Sightings logged before you first sign in are uploaded on that first sync.
+
+- **Database**: Neon Postgres (free plan: 1 GB per project), added to the Vercel project "sky" from the Vercel Marketplace, which sets `DATABASE_URL`. Tables `catches` (one row per sighting, the sighting itself as JSON) and `catch_photos` are created on first use. Photos go up at 1024 px (~100-150 KB) to keep well inside 1 GB.
+- **Login**: Neon Auth (managed Better Auth, free up to 60,000 users a month), email and password. Its URL goes in `NEON_AUTH_BASE_URL` on Vercel. The relay signs in with Neon Auth for the app and keeps the session in an HttpOnly cookie on the app's own address, so page scripts never see it. In Neon Auth, email verification must be off and `https://sky-delta-gold.vercel.app` must be a trusted domain.
+- **Check it**: https://sky-delta-gold.vercel.app/account/health says whether the database and Neon Auth are reachable.
+- Anyone can create an account, but each account only ever sees its own sightings.
 
 ## Identify from a photo afterwards
 

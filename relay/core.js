@@ -13,7 +13,7 @@
 import { heatmapUrl, historyAt } from './history.js';
 
 export const VERSION = '6';
-const ALLOWED_ORIGINS = ['https://samwbest12-luna.github.io'];
+const ALLOWED_ORIGINS = ['https://sky-delta-gold.vercel.app'];
 const UA = { 'User-Agent': 'skyscanner-personal-relay', Accept: 'application/json' };
 
 // adsb.lol needs the free key (?key=). from Vercel adsb.lol works without it too. airplanes.live and adsb.one refuse cloud IPs;
@@ -196,7 +196,7 @@ export async function handle(req, env = {}, opts = {}) {
     const reg = (url.searchParams.get('reg') || '').toUpperCase();
     if (!/^[A-Z0-9-]{2,10}$/.test(reg)) return json({ error: 'bad reg' }, 400);
     const r = await fetch(`https://api.planespotters.net/pub/photos/reg/${reg}`, {
-      headers: { 'User-Agent': 'SkyscannerPersonal/1.0 (+https://samwbest12-luna.github.io/Skyscanner/)', Accept: 'application/json' },
+      headers: { 'User-Agent': 'SkyscannerPersonal/1.0 (+https://sky-delta-gold.vercel.app/)', Accept: 'application/json' },
     });
     if (!r.ok) return json({ error: `planespotters HTTP ${r.status}` }, 502);
     const p = (await r.json())?.photos?.[0];
