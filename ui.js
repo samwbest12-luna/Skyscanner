@@ -1,6 +1,6 @@
 // Game screens: rank insignia, the HUD, missions/career, league table, hangar stats and the catch reward card.
 // Render functions return HTML strings; everything that came from a user or a feed goes through esc().
-import { RANKS, TIER_NAMES } from './game.js?v=25';
+import { RANKS, TIER_NAMES } from './game.js?v=26';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const n = (x) => Number(x ?? 0).toLocaleString('en-GB');
@@ -11,26 +11,30 @@ const STRIPES = {
   6: ['t'], 7: ['m'], 8: ['m', 'm'], 9: ['m', 't', 'm'], 10: ['m', 'm', 'm'], 11: ['m', 'm', 'm', 'm'],
   12: ['b'], 13: ['b', 'm'], 14: ['b', 'm', 'm'], 15: ['b', 'm', 'm', 'm'], 16: ['b', 'm', 'm', 'm', 'm'],
 };
+// A simple St Edward's-style crown centred on (x, y).
+const CROWN = (x, y, k) => `<g transform="translate(${x} ${y}) scale(${k})"><path d="M-7 3 L-8 -4 L-4 -1 L0 -6 L4 -1 L8 -4 L7 3 Z" fill="#e9b949"/><rect x="-7" y="3.5" width="14" height="2.5" rx="1" fill="#e9b949"/></g>`;
 export function insignia(i, size = 36) {
   const air = i >= 12, officer = i >= 6;
   const edge = air ? '#e9b949' : officer ? '#7fa7e0' : '#5b7bb0';
   let body = '';
   if (!officer) {
-    const chev = [0, 1, 2, 3, 3, 0][i];
+    const chev = [0, 0, 2, 3, 3, 0][i];
     if (i === 0) body = '<text x="20" y="34" font-size="9" font-weight="800" text-anchor="middle" fill="#9fb6d9" font-family="Barlow Condensed,sans-serif">RAFAC</text>';
-    if (i === 1) body = '<path d="M20 18 l9 -4 -9 9 -9 -9z M20 18 v14" stroke="#cfe0ff" stroke-width="2" fill="#cfe0ff"/>';
-    for (let k = 0; k < chev; k++) body += `<path d="M9 ${24 + k * 7} L20 ${18 + k * 7} L31 ${24 + k * 7}" fill="none" stroke="#e8eefb" stroke-width="3" stroke-linejoin="round"/>`;
-    if (i === 4) body += '<path d="M20 9 l2.4 4.8 5.3.8-3.8 3.7.9 5.3-4.8-2.5-4.8 2.5.9-5.3-3.8-3.7 5.3-.8z" fill="#e9b949"/>';
-    if (i === 5) body = '<circle cx="20" cy="28" r="10" fill="none" stroke="#e9b949" stroke-width="2"/><path d="M20 21 l2.4 4.8 5.3.8-3.8 3.7.9 5.3-4.8-2.5-4.8 2.5.9-5.3-3.8-3.7 5.3-.8z" fill="#e9b949"/>';
+    // Leading Cadet: a classification badge (propeller), not NCO stripes.
+    if (i === 1) body = '<g transform="translate(20 27)" fill="#cfe0ff"><ellipse rx="3" ry="9"/><ellipse rx="9" ry="3"/><circle r="2.5" fill="#0d1d3b"/></g>';
+    // RAF chevrons point down (a V), stacked below any crown.
+    for (let k = 0; k < chev; k++) body += `<path d="M9 ${22 + k * 7} L20 ${28 + k * 7} L31 ${22 + k * 7}" fill="none" stroke="#e8eefb" stroke-width="3" stroke-linejoin="round"/>`;
+    if (i === 4) body += CROWN(20, 13, 1);
+    if (i === 5) body = `<circle cx="20" cy="27" r="11" fill="none" stroke="#e9b949" stroke-width="2" stroke-dasharray="3 1.5"/>${CROWN(20, 27, 1.1)}`; // crest in a wreath
   } else {
     let y = 46;
     for (const s of [...STRIPES[i]].reverse()) {
       const h = s === 'b' ? 8 : s === 'm' ? 4.5 : 2.5;
       y -= h;
-      body += `<rect x="6" y="${y}" width="28" height="${h}" rx="1" fill="${s === 'b' ? '#e9b949' : '#c9d9f2'}"/>`;
+      body += `<rect x="6" y="${y}" width="28" height="${h}" rx="1" fill="#c9d9f2"/>`;
       y -= 3;
     }
-    body += '<circle cx="20" cy="10" r="3" fill="#c9d9f2"/>';
+    if (i < 15) body += '<circle cx="20" cy="10" r="3" fill="#c9d9f2"/>'; // slide button (no room on the top two)
   }
   return `<svg class="insignia" width="${Math.round(size * 0.75)}" height="${size}" viewBox="0 0 40 52" aria-hidden="true">` +
     `<rect x="2" y="2" width="36" height="48" rx="9" fill="#0d1d3b" stroke="${edge}" stroke-width="2.5"/>${body}</svg>`;

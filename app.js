@@ -1,14 +1,14 @@
-import { boardRank, cameraDirection, diff, dist, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=25';
-import { readExif } from './exif.js?v=25';
-import { localScores, noneMatch, photoImages, regHit, rerank, strengthOf } from './vision.js?v=25';
-import { loadAirports } from './airports.js?v=25';
-import { geekLines } from './facts.js?v=25';
-import { cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchAvio, fetchNearby, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=25';
-import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=25';
-import { account, fetchLeague, getProfile, setCallsign, signIn, signOut, sync, syncState } from './sync.js?v=25';
-import { computeGame, gains } from './game.js?v=25';
-import { cameraOn, currentZoom, grabFrame, openCamera, project, setZoom, stopCamera } from './camera.js?v=25';
-import { careerHtml, hangarHtml, hudHtml, leagueHtml, missionsHtml, rewardHtml, sortiesHtml } from './ui.js?v=25';
+import { boardRank, cameraDirection, diff, dist, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=26';
+import { readExif } from './exif.js?v=26';
+import { localScores, noneMatch, photoImages, regHit, rerank, strengthOf } from './vision.js?v=26';
+import { loadAirports } from './airports.js?v=26';
+import { geekLines } from './facts.js?v=26';
+import { cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchAvio, fetchNearby, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=26';
+import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=26';
+import { account, fetchLeague, getProfile, setCallsign, signIn, signOut, sync, syncState } from './sync.js?v=26';
+import { computeGame, gains } from './game.js?v=26';
+import { cameraOn, currentZoom, grabFrame, openCamera, project, setZoom, stopCamera } from './camera.js?v=26';
+import { careerHtml, hangarHtml, hudHtml, leagueHtml, missionsHtml, rewardHtml, sortiesHtml } from './ui.js?v=26';
 
 {
 const $ = (id) => document.getElementById(id);
