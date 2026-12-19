@@ -1,9 +1,9 @@
-import { boardNow, cameraDirection, diff, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=17';
-import { readExif } from './exif.js?v=17';
-import { loadAirports } from './airports.js?v=17';
-import { cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchNearby, fetchOpenSky, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=17';
-import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=17';
-import { account, signIn, signOut, sync, syncState } from './sync.js?v=17';
+import { boardNow, cameraDirection, diff, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=18';
+import { readExif } from './exif.js?v=18';
+import { loadAirports } from './airports.js?v=18';
+import { cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchNearby, fetchOpenSky, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=18';
+import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=18';
+import { account, signIn, signOut, sync, syncState } from './sync.js?v=18';
 
 {
 const $ = (id) => document.getElementById(id);
@@ -345,11 +345,11 @@ $('manual').addEventListener('submit', (e) => {
 // Read the photo's time, place and camera heading (EXIF), ask the relay what adsb.fi saw near there at that
 // moment, and rank by the heading when the photo has one. Each candidate shows a reference photo of that
 // exact airframe so you can check the livery against your shot.
-const ph = { file: null, small: null, exif: null, t: null, place: null, sky: [], list: [], board: null };
+const ph = { file: null, small: null, exif: null, t: null, place: null, sky: [], all: [], list: [], board: null };
 const pad = (n) => String(n).padStart(2, '0');
 const toLocalInput = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
 function resetPhoto() {
-  Object.assign(ph, { file: null, small: null, exif: null, t: null, place: null, sky: [], list: [], board: null });
+  Object.assign(ph, { file: null, small: null, exif: null, t: null, place: null, sky: [], all: [], list: [], board: null });
   $('p-file').value = '';
   $('p-img').hidden = true; $('p-img').removeAttribute('src');
   $('p-meta').hidden = true; $('p-manual').hidden = true; $('p-board-box').hidden = true;
@@ -418,19 +418,28 @@ async function findPlanes() {
   const msg = $('p-msg');
   msg.textContent = 'Looking up flight history…';
   $('p-go').disabled = true; $('p-list').innerHTML = '';
+  ph.board = null; $('p-board').innerHTML = ''; $('p-board-msg').textContent = '';
   $('p-board-box').hidden = false;
   try {
     const { list } = await fetchHistory(ph.place.lat, ph.place.lon, ph.t, 40);
     const obs = { lat: ph.place.lat, lon: ph.place.lon, altM: ph.place.altM ?? 0 };
     const dir = ph.exif?.dir ?? null;
-    ph.sky = photoRank(skyPositions(obs, list.map((a) => ({ ...a, ageS: 0, histAgeS: a.ageS }))), dir).slice(0, 10);
+    ph.all = photoRank(skyPositions(obs, list.map((a) => ({ ...a, ageS: 0, histAgeS: a.ageS }))), dir);
+    ph.sky = ph.all.slice(0, 10);
     msg.textContent = ph.sky.length
-      ? `${ph.sky.length} aircraft adsb.fi saw near you at ${new Date(ph.t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. Most likely first: tap the one in your photo.`
-      : 'adsb.fi saw nothing within 40 km at that time. Try the airport board, or type the reg.';
+      ? `${ph.sky.length} aircraft adsb.fi saw near you around ${new Date(ph.t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. Most likely first: tap the one in your photo.`
+      : 'adsb.fi saw nothing within 40 km in the 10 minutes either side. The free feeds can\'t hear low planes everywhere (Tenerife South\'s runway is a blind spot), so try the airport board, or type the reg.';
     renderPhotoList();
     for (const c of ph.sky) {
       if (!c.ac.reg) fillReg(c.ac, () => { renderPhotoList(); loadRef(c); });
       else loadRef(c);
+    }
+    // Nothing close in time and space, but the photo was taken at an airport: low traffic there is probably
+    // out of the free feeds' reach (e.g. Tenerife South below ~10,000 ft), so check the board straight away.
+    const close = ph.all.some((c) => c.d < 15000 && Math.abs(c.ac.dt ?? 0) <= 120);
+    if (!close && !ph.board) {
+      const ap = nearestAirport(await loadAirports(), ph.place.lat, ph.place.lon, 15);
+      if (ap) loadPhotoBoard(true);
     }
   } catch (e) {
     msg.textContent = `History lookup failed: ${e.message}`;
@@ -449,9 +458,12 @@ function renderPhotoList() {
     const sub = [a.type, a.op, a.call].filter(Boolean).join(' · ');
     const where = [a.ground ? 'on ground' : c.altFt != null ? `${(Math.round(c.altFt / 100) * 100).toLocaleString()} ft` : null,
       `${(c.d / 1000).toFixed(1)} km ${compass(c.az)}`, `${Math.round(c.el)}° up`, c.off != null ? `${Math.round(c.off)}° off camera` : null].filter(Boolean).join(' · ');
+    // Patchy coverage: worked out from a fix minutes away (e.g. first picked up climbing out after take-off).
+    const dt = a.dt ?? 0;
+    const est = Math.abs(dt) >= 60 ? `estimated: ${dt > 0 ? 'first seen' : 'last seen'} ${Math.round(Math.abs(dt) / 60)} min ${dt > 0 ? 'after' : 'before'} your photo` : '';
     const conf = i === 0 && c.confidence >= 0.6 ? ' <span class="conf">likely</span>' : '';
     return `<li><button data-i="${i}">${img}<span class="txt"><span class="r">${esc(label(a))}${conf}</span>` +
-      `<span class="sub">${esc(sub)}</span><span class="sub">${esc(where)}</span>${credit}</span></button></li>`;
+      `<span class="sub">${esc(sub)}</span><span class="sub">${esc(where)}</span>${est ? `<span class="sub">${esc(est)}</span>` : ''}${credit}</span></button></li>`;
   }).join('');
 }
 const photoExtra = (source, confidence) => ({
@@ -473,7 +485,8 @@ $('p-manual').addEventListener('submit', (e) => {
 });
 
 // Airport board at the photo's time: for scheduled flights the free feeds missed. 2 AeroDataBox units a lookup.
-$('p-board-btn').addEventListener('click', async () => {
+$('p-board-btn').addEventListener('click', () => loadPhotoBoard(false));
+async function loadPhotoBoard(auto) {
   if (!readInputs()) return;
   const msg = $('p-board-msg');
   const list = await loadAirports();
@@ -488,18 +501,19 @@ $('p-board-btn').addEventListener('click', async () => {
   try {
     const b = await fetchBoardAt(ap.icao, ph.t, tz);
     ph.board = boardNow(b.list, ph.t, 30).slice(0, 15);
-    const inHist = (f) => ph.sky.some((c) => (f.hex && c.ac.hex === f.hex) || (f.reg && c.ac.reg === f.reg) || (f.call && c.ac.call && c.ac.call.replace(/\s/g, '') === f.call.replace(/\s/g, '')));
-    msg.textContent = `${ap.name}${b.cached ? ' (saved copy, no credits used)' : ''}: ${ph.board.length ? 'movements within 30 min of your photo.' : 'nothing within 30 min of your photo.'}`;
+    const inHist = (f) => (ph.all ?? []).find((c) => (f.hex && c.ac.hex === f.hex) || (f.reg && c.ac.reg === f.reg) || (f.call && c.ac.call && c.ac.call.replace(/\s/g, '') === f.call.replace(/\s/g, '')));
+    msg.textContent = `${auto ? 'Nothing low near you in the flight history, so here\'s the airport board. ' : ''}${ap.name}${b.cached ? ' (saved copy, no credits used)' : ''}: ${ph.board.length ? 'movements within 30 min of your photo, closest in time first.' : 'nothing within 30 min of your photo.'}`;
     $('p-board').innerHTML = ph.board.map((f, i) => {
       const mins = Math.round((f.time - ph.t) / 60000);
       const when = `${f.dir === 'arr' ? 'landed' : 'took off'} ${mins === 0 ? 'at that time' : mins < 0 ? `${-mins} min before` : `${mins} min after`}`;
       const sub = [f.dir === 'arr' ? `from ${f.other ?? '?'}` : `to ${f.other ?? '?'}`, f.number, f.model, f.airline, f.timeKind !== 'runway' ? `${f.timeKind} time` : null].filter(Boolean).join(' · ');
-      const tag = inHist(f) ? ' <span class="tag">in history list</span>' : '';
+      const h = inHist(f), hdt = h?.ac.dt ?? 0;
+      const tag = h ? ` <span class="tag">tracked ${Math.abs(hdt) < 60 ? 'at that time' : `${Math.round(Math.abs(hdt) / 60)} min ${hdt > 0 ? 'after' : 'before'}`}, ${(h.d / 1000).toFixed(0)} km ${compass(h.az)}</span>` : '';
       return `<li><button data-i="${i}"><span class="txt"><span class="r">${esc(f.reg ?? f.number ?? '?')}${tag}</span><span class="sub">${esc(when)} · ${esc(sub)}</span></span></button></li>`;
     }).join('');
   } catch (e) { msg.textContent = `Board not available: ${e.message}`; }
   finally { $('p-board-btn').disabled = false; }
-});
+}
 $('p-board').addEventListener('click', (e) => {
   const i = e.target.closest('button')?.dataset.i;
   const f = i != null && ph.board?.[i];

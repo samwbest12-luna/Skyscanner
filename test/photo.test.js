@@ -75,12 +75,30 @@ test('positionsAt: interpolates between snapshots and adds track', () => {
   assert.equal(b.alt_baro, 1900);
   assert.equal(b.flight, 'BAW358');
   assert.ok(Math.abs(b.track - 270) < 1);
-  // nothing more than 90 s from a fix
-  assert.equal(positionsAt(points, calls, T0 + 200000, null, 40).length, 0);
+  // nothing more than 10 min from a fix
+  assert.equal(positionsAt(points, calls, T0 + 700000, null, 40).length, 0);
+});
+test('positionsAt: a plane first picked up climbing is flown back to the runway, not past it', () => {
+  // Climbing 1800 -> 2400 ft in 30 s (20 ft/s) at 150 kt heading west, first seen 2 min after the photo.
+  const pts = [
+    { t: T0 + 120000, hex: 'aaaaaa', lat: 28.05, lon: -16.60, altFt: 1800, ground: false, gs: 150 },
+    { t: T0 + 150000, hex: 'aaaaaa', lat: 28.05, lon: -16.625, altFt: 2400, ground: false, gs: 150 },
+  ];
+  const [a] = positionsAt(pts, {}, T0, null, 40);
+  assert.equal(a.dt, 120);
+  assert.equal(a.alt_baro, 'ground');
+  // 1800 ft at 20 ft/s = 90 s back at 150 kt ≈ 6.9 km east of the first fix, not the full 2 min (≈9.3 km)
+  const km = (a.lon - -16.60) * 111.32 * Math.cos(28.05 * Math.PI / 180);
+  assert.ok(km > 6 && km < 8, `km ${km}`);
+  // 8 min away: listed, at the fix itself, not guessed
+  const [b] = positionsAt(pts.map((p) => ({ ...p, t: p.t + 360000 })), {}, T0, null, 40);
+  assert.equal(b.dt, 480);
+  assert.equal(b.alt_baro, 1800);
 });
 test('historyAt: missing files reported, others used', async () => {
   const r = await historyAt(51.47, -0.45, T0 + 15000, 40, async (u) => (u.endsWith('/20.bin.ttf') ? FILE : null));
-  assert.equal(r.files.length, 1);
+  assert.equal(r.files.length, 2); // ±10 min reaches back into the 09:30 file
+  assert.equal(r.files.filter((f) => f.ok).length, 1);
   assert.equal(r.ac.length, 2);
 });
 
