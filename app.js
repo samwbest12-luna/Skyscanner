@@ -1,11 +1,14 @@
-import { boardRank, cameraDirection, diff, dist, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=24';
-import { readExif } from './exif.js?v=24';
-import { localScores, noneMatch, photoImages, regHit, rerank, strengthOf } from './vision.js?v=24';
-import { loadAirports } from './airports.js?v=24';
-import { geekLines } from './facts.js?v=24';
-import { cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchAvio, fetchNearby, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=24';
-import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=24';
-import { account, signIn, signOut, sync, syncState } from './sync.js?v=24';
+import { boardRank, cameraDirection, diff, dist, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=25';
+import { readExif } from './exif.js?v=25';
+import { localScores, noneMatch, photoImages, regHit, rerank, strengthOf } from './vision.js?v=25';
+import { loadAirports } from './airports.js?v=25';
+import { geekLines } from './facts.js?v=25';
+import { cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchAvio, fetchNearby, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=25';
+import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=25';
+import { account, fetchLeague, getProfile, setCallsign, signIn, signOut, sync, syncState } from './sync.js?v=25';
+import { computeGame, gains } from './game.js?v=25';
+import { cameraOn, currentZoom, grabFrame, openCamera, project, setZoom, stopCamera } from './camera.js?v=25';
+import { careerHtml, hangarHtml, hudHtml, leagueHtml, missionsHtml, rewardHtml, sortiesHtml } from './ui.js?v=25';
 
 {
 const $ = (id) => document.getElementById(id);
@@ -25,19 +28,33 @@ const st = {
 };
 
 // ---------- routing ----------
+const VIEWS = ['catch', 'spot', 'photo', 'lock', 'confirm', 'missions', 'league', 'log'];
+let current = null;
 function show(view) {
-  for (const v of ['start', 'spot', 'photo', 'confirm', 'log']) $(`view-${v}`).hidden = v !== view;
-  const fromPhoto = view === 'confirm' && st.chosen?.extra;
-  $('nav-spot').classList.toggle('on', view === 'spot' || view === 'start' || (view === 'confirm' && !fromPhoto));
-  $('nav-photo').classList.toggle('on', view === 'photo' || fromPhoto);
-  $('nav-log').classList.toggle('on', view === 'log');
-  if (view === 'log') renderLog();
+  for (const v of VIEWS) $(`view-${v}`).hidden = v !== view;
+  const tab = { spot: 'catch', photo: 'catch', lock: 'catch', confirm: 'catch' }[view] ?? view;
+  for (const t of ['catch', 'missions', 'league', 'log']) $(`nav-${t}`).classList.toggle('on', t === tab);
+  document.body.classList.toggle('camera-mode', view === 'catch');
+  const prev = current;
+  current = view;
+  if (view !== 'catch' && prev === 'catch') pauseCamera();
+  if (view === 'catch') resumeCamera();
+  if (view === 'spot') $('start').hidden = st.started;
+  if (view === 'log') { $('acct-slot').insertAdjacentElement('afterend', $('acct')); renderLog(); renderHangar(); }
+  if (view === 'missions') renderMissions();
+  if (view === 'league') renderLeague();
+  if (view !== prev) scrollTo(0, 0);
 }
 function route() {
-  if (location.hash === '#log') return show('log');
+  const h = location.hash;
+  if (h === '#log') return show('log');
+  if (h === '#missions') return show('missions');
+  if (h === '#league') return show('league');
   if (st.chosen) return show('confirm');
-  if (location.hash === '#photo') return show('photo');
-  show(st.started ? 'spot' : 'start');
+  if (h === '#lock' && st.shot) return show('lock');
+  if (h === '#photo') return show('photo');
+  if (h === '#spot') return show('spot');
+  show('catch');
 }
 addEventListener('hashchange', route);
 
@@ -64,33 +81,39 @@ function onOrientation(e) {
   st.el = cd.el;
 }
 
+// Location, compass and the live feed. iOS only asks for motion access from a tap, so this runs from one.
+let sensorsP = null;
+function startSensors() {
+  return (sensorsP ??= (async () => {
+    try {
+      if (typeof DeviceOrientationEvent?.requestPermission === 'function') {
+        const p = await DeviceOrientationEvent.requestPermission();
+        if (p !== 'granted') setStatus('<span class="err">Motion access refused. Settings, Safari, Motion &amp; Orientation Access.</span>');
+      }
+    } catch {}
+    addEventListener('deviceorientationabsolute', onOrientation);
+    addEventListener('deviceorientation', onOrientation);
+    if (!navigator.geolocation) { setStatus('<span class="err">No location support in this browser.</span>'); return; }
+    navigator.geolocation.watchPosition(
+      (p) => {
+        const first = !st.obs;
+        st.obs = { lat: p.coords.latitude, lon: p.coords.longitude, altM: p.coords.altitude ?? 0 };
+        st.gpsAcc = p.coords.accuracy;
+        st.gpsErr = null;
+        if (first) poll();
+      },
+      (err) => { st.gpsErr = err.message; setStatus(`<span class="err">Location: ${esc(err.message)}. Allow it in Settings, Privacy, Location Services, Safari.</span>`); },
+      { enableHighAccuracy: true, maximumAge: 10000 },
+    );
+    st.started = true;
+    ls.set('started', '1');
+    persist();
+    requestAnimationFrame(loop);
+  })());
+}
 async function start() {
-  // iOS needs this from a tap.
-  try {
-    if (typeof DeviceOrientationEvent?.requestPermission === 'function') {
-      const p = await DeviceOrientationEvent.requestPermission();
-      if (p !== 'granted') setStatus('<span class="err">Motion access refused. Settings, Safari, Motion &amp; Orientation Access.</span>');
-    }
-  } catch {}
-  addEventListener('deviceorientationabsolute', onOrientation);
-  addEventListener('deviceorientation', onOrientation);
-  if (!navigator.geolocation) return setStatus('<span class="err">No location support in this browser.</span>');
-  navigator.geolocation.watchPosition(
-    (p) => {
-      const first = !st.obs;
-      st.obs = { lat: p.coords.latitude, lon: p.coords.longitude, altM: p.coords.altitude ?? 0 };
-      st.gpsAcc = p.coords.accuracy;
-      if (first) poll();
-    },
-    (err) => setStatus(`<span class="err">Location: ${esc(err.message)}. Allow it in Settings, Privacy, Location Services, Safari.</span>`),
-    { enableHighAccuracy: true, maximumAge: 10000 },
-  );
-  st.started = true;
-  ls.set('started', '1');
-  persist();
-  location.hash = '#spot';
-  route();
-  requestAnimationFrame(loop);
+  await startSensors();
+  $('start').hidden = true;
 }
 
 // ---------- live traffic ----------
@@ -151,7 +174,8 @@ function setStatus(html) { $('status').innerHTML = html; }
 let lastDraw = 0;
 function loop(t) {
   requestAnimationFrame(loop);
-  if (t - lastDraw < 250 || $('view-spot').hidden) return;
+  const spotOn = !$('view-spot').hidden, camOn = !$('view-catch').hidden;
+  if (t - lastDraw < (camOn ? 100 : 250) || !(spotOn || camOn)) return;
   lastDraw = t;
   const useTilt = $('use-tilt').checked;
   if (st.obs && st.az != null && st.fetchedAt) {
@@ -187,6 +211,7 @@ function loop(t) {
     bits.push(`<span class="small">${esc(srcs.join(' '))}</span>`);
   }
   if (st.fetchedAt && !st.liveCount && lastRaw.summary) bits.push(`<span class="warn">Debug: ${esc(lastRaw.summary)}</span>`);
+  if (camOn) { drawAR(); return; }
   setStatus(bits.join(' · '));
   if (st.feed || src.avio.at) $('credit').innerHTML = `Live data: ${[st.feed && esc(st.feed.name), src.avio.at && 'Data: <a href="https://avioadsb.org">AvioADSB</a> (CC BY-NC 4.0)'].filter(Boolean).join(', ')} (personal, non-commercial use). Details: <a href="https://www.adsbdb.com">adsbdb.com</a>.`;
   // Look up registrations for the aircraft on screen that came without one.
@@ -726,14 +751,14 @@ $('c-photo').addEventListener('change', async (e) => {
   try { st.photo = await shrinkPhoto(f); } catch { st.photo = f; }
   renderConfirm();
 });
-$('c-back').addEventListener('click', () => { const x = st.chosen?.extra; st.chosen = null; if (x) { location.hash = '#photo'; route(); } else show('spot'); });
+$('c-back').addEventListener('click', () => { const x = st.chosen?.extra; st.chosen = null; if (x) { location.hash = '#photo'; route(); } else { location.hash = '#spot'; route(); } });
 $('c-save').addEventListener('click', async () => {
   const { ac, c, details, method, extra } = st.chosen;
   const reg = details?.reg ?? ac.reg;
   if (!reg) { $('c-info').insertAdjacentHTML('beforeend', '<p class="err">No registration known for this one, so it can\'t be logged. Type the reg if you can read it.</p>'); return; }
   $('c-save').disabled = true;
   try {
-    await addSighting({
+    await saveCatch({
       reg, type: ac.type ?? details?.icao ?? null, desc: details?.type ?? ac.desc ?? null, maker: details?.maker ?? null,
       operator: details?.owner ?? ac.op ?? null, call: ac.call ?? null, hex: ac.hex || details?.hex || null,
       seenAt: extra?.seenAt ?? new Date().toISOString(), lat: extra ? extra.lat : st.obs?.lat ?? null, lon: extra ? extra.lon : st.obs?.lon ?? null,
@@ -743,7 +768,7 @@ $('c-save').addEventListener('click', async () => {
     });
     if (extra) resetPhoto();
     st.chosen = null;
-    location.hash = '#log';
+    show('catch'); location.hash = '#catch';
   } catch (e) {
     $('c-info').insertAdjacentHTML('beforeend', `<p class="err">Save failed: ${esc(e.message)}</p>`);
   } finally { $('c-save').disabled = false; }
@@ -841,8 +866,498 @@ $('relay-form').addEventListener('submit', async (e) => {
   } catch (err) { msg.textContent = `❌ Not working (${new Date().toLocaleTimeString()}): ${err.message}`; }
 });
 
+// =====================================================================================================
+// ---------- game: HUD, sounds, toasts ----------
+let game = computeGame([]);
+const n0 = (x) => Number(x ?? 0).toLocaleString('en-GB');
+async function refreshGame() {
+  try { game = computeGame(await allSightings()); } catch { return; }
+  $('hud').innerHTML = hudHtml(game, ls.get('callsign'));
+  const done = game.sorties.list.filter((x) => x.done).length;
+  $('cam-sorties').innerHTML = `<a href="#missions">🧭 ${done}/3 sorties</a>${game.streak.current ? `<a href="#missions">🔥 ${game.streak.current}${game.streak.caughtToday ? '' : ' · catch one today!'}</a>` : ''}`;
+  if (current === 'missions') renderMissions();
+  if (current === 'log') renderHangar();
+}
+addEventListener('log-changed', refreshGame);
+addEventListener('log-refreshed', refreshGame);
+
+let actx = null;
+function initAudio() { try { actx ??= new (window.AudioContext || window.webkitAudioContext)(); actx.resume?.(); } catch {} }
+function beep(freq = 880, dur = 0.08, when = 0, type = 'sine', vol = 0.06) {
+  if (!actx) return;
+  const t = actx.currentTime + when, o = actx.createOscillator(), g = actx.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(actx.destination); o.start(t); o.stop(t + dur + 0.02);
+}
+const fanfare = (big) => (big ? [523, 659, 784, 1047, 1319] : [659, 880, 1175]).forEach((f, i) => beep(f, 0.16, i * 0.09, 'triangle', 0.07));
+
+function toast(html, ms = 3500) {
+  const d = document.createElement('div');
+  d.className = 'toast'; d.innerHTML = html;
+  $('toasts').append(d);
+  setTimeout(() => { d.classList.add('out'); setTimeout(() => d.remove(), 400); }, ms);
+}
+
+// ---------- catch screen: live camera with AR markers ----------
+const cam = { ready: false, zoom: 1, zoomCaps: null, lockHex: null, lockSince: 0, busy: false, pending: null };
+async function openCam() {
+  try {
+    const info = await openCamera($('cam-video'));
+    cam.ready = true; cam.zoomCaps = info.zoom; cam.zoom = currentZoom();
+    $('cam-gate').hidden = true; $('cam-shoot').disabled = false; $('cam-err').textContent = '';
+    renderZoom();
+  } catch (e) {
+    cam.ready = false;
+    $('cam-gate').hidden = false; $('cam-go').hidden = true; $('cam-native').hidden = false;
+    $('cam-err').textContent = `${e.message}. You can still catch with the iPhone camera below, or the radar.`;
+  }
+}
+let pauseTimer = null;
+function pauseCamera() { clearTimeout(pauseTimer); pauseTimer = setTimeout(() => { if (current !== 'catch') { stopCamera($('cam-video')); cam.ready = false; } }, 1500); }
+function resumeCamera() {
+  clearTimeout(pauseTimer);
+  if (st.started && !cameraOn() && $('cam-native').hidden) openCam();
+  if (!st.started) $('cam-gate').hidden = false;
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && current === 'catch' && st.started && !cameraOn()) openCam(); });
+$('cam-go').addEventListener('click', async () => {
+  initAudio();
+  $('cam-go').disabled = true; $('cam-go').textContent = 'Scrambling…';
+  await startSensors();
+  await openCam();
+  $('cam-go').disabled = false; $('cam-go').textContent = 'Scramble';
+  beep(440, 0.1); beep(880, 0.12, 0.1);
+});
+function renderZoom() {
+  const z = cam.zoomCaps, box = $('cam-zoom');
+  if (!z || z.max <= z.min) { box.hidden = true; return; }
+  const steps = [1, 2, 3, 5, 10].filter((x) => x >= z.min && x <= z.max);
+  box.innerHTML = steps.map((x) => `<button data-z="${x}" class="${Math.abs(cam.zoom - x) < 0.05 ? 'on' : ''}">${x}×</button>`).join('');
+  box.hidden = steps.length < 2;
+}
+$('cam-zoom').addEventListener('click', async (e) => {
+  const z = Number(e.target.closest('button')?.dataset.z);
+  if (!z) return;
+  cam.zoom = await setZoom(z);
+  renderZoom();
+});
+
+// Draw every aircraft that should be in the picture, lock on to the one nearest the crosshair.
+function drawAR() {
+  const svg = $('cam-ar'), stage = $('cam-stage'), video = $('cam-video');
+  const W = stage.clientWidth, H = stage.clientHeight;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const statusBits = [];
+  if (!st.obs) statusBits.push(st.gpsErr ? '⚠️ No GPS' : '⏳ GPS…');
+  if (st.az == null) statusBits.push('⏳ Compass…');
+  else if (st.offset == null && st.rawCompass != null) statusBits.push('↔️ Hold flat a sec to calibrate');
+  if (st.feedErr) statusBits.push('⚠️ No live data');
+  else if (st.fetchedAt) statusBits.push(`📡 ${st.liveCount} aircraft`);
+  $('cam-status').textContent = statusBits.join('  ');
+  if (!st.sky || st.az == null || st.el == null) { svg.innerHTML = ''; lockText(null); return; }
+  const zoom = cam.zoom || 1;
+  // Scale the aim tolerance with zoom: at 5× the picture is 5 times narrower.
+  const cands = rank(st.sky, st.az, st.el, 30 / Math.sqrt(zoom));
+  st.camRanked = cands;
+  const top = cands[0] && cands[0].off <= 8 / Math.sqrt(zoom) ? cands[0] : null;
+  let h = '';
+  let offscreen = null;
+  for (const s of st.sky) {
+    if (s.el < -1 || s.d > 60000) continue;
+    const p = project(s.az, s.el, st.az, st.el, video, W, H, zoom);
+    const isTop = top && s.ac.hex === top.ac.hex;
+    if (!p || !p.on) {
+      if (s.el > 3 && s.d < 30000) {
+        const off = Math.hypot(diff(s.az, st.az), s.el - st.el);
+        if (!offscreen || off < offscreen.off) offscreen = { s, off };
+      }
+      continue;
+    }
+    const r = Math.max(9, Math.min(26, 2600 / Math.max(1, s.d / 100)));
+    const lbl = esc(label(s.ac));
+    const alt = s.ac.ground ? 'ground' : s.altFt != null ? `${n0(Math.round(s.altFt / 100) * 100)} ft` : '';
+    const sub = esc([s.ac.type, alt, `${(s.d / 1000).toFixed(1)} km`].filter(Boolean).join(' · '));
+    if (isTop) {
+      const b = r + 10, k = 10;
+      h += `<g class="mk top${s.ac.ghost ? ' ghost' : ''}" transform="translate(${p.x.toFixed(0)},${p.y.toFixed(0)})">` +
+        `<path d="M${-b} ${-b + k}V${-b}H${-b + k}M${b - k} ${-b}H${b}V${-b + k}M${b} ${b - k}V${b}H${b - k}M${-b + k} ${b}H${-b}V${b - k}" class="br"/>` +
+        `<circle r="3" class="dot"/><text y="${-b - 22}" class="l1">${lbl}</text><text y="${-b - 8}" class="l2">${sub}</text></g>`;
+    } else {
+      h += `<g class="mk${s.ac.ghost ? ' ghost' : ''}" transform="translate(${p.x.toFixed(0)},${p.y.toFixed(0)})"><circle r="${r.toFixed(0)}" class="ring"/>` +
+        `<text x="${(r + 4).toFixed(0)}" y="4" class="l3">${lbl}</text></g>`;
+    }
+  }
+  // Nothing in the picture: an arrow at the edge towards the nearest plane in the sky.
+  if (!h && offscreen) {
+    const s = offscreen.s, dx = diff(s.az, st.az), dy = s.el - st.el, a = Math.atan2(-dy, dx);
+    const m = 46, cx = W / 2, cy = H / 2;
+    const t = Math.min((W / 2 - m) / Math.abs(Math.cos(a) || 1e-6), (H / 2 - m) / Math.abs(Math.sin(a) || 1e-6));
+    const x = cx + t * Math.cos(a), y = cy + t * Math.sin(a), deg = (a * 180) / Math.PI;
+    h += `<g class="edge" transform="translate(${x.toFixed(0)},${y.toFixed(0)})"><path d="M0 -12 L22 0 L0 12 Z" transform="rotate(${deg.toFixed(0)})"/>` +
+      `<text y="${y > cy ? -20 : 30}" class="l3c">${esc(label(s.ac))} · ${Math.round(offscreen.off)}°</text></g>`;
+  }
+  svg.innerHTML = h;
+  // Lock-on: hold a plane in the crosshair for half a second.
+  const now = performance.now();
+  if (top?.ac.hex !== cam.lockHex) { cam.lockHex = top?.ac.hex ?? null; cam.lockSince = now; cam.locked = false; }
+  if (top && !cam.locked && now - cam.lockSince > 500) { cam.locked = true; beep(1320, 0.06); beep(1760, 0.08, 0.07); }
+  lockText(top, cam.locked);
+}
+function lockText(top, locked) {
+  const box = $('cam-lock'), btn = $('cam-shoot');
+  btn.classList.toggle('locked', !!locked);
+  $('cam-stage').classList.toggle('locked', !!locked);
+  if (!top) {
+    box.className = 'lockbox';
+    box.innerHTML = st.fetchedAt ? (st.liveCount ? 'Aim the crosshair at a plane' : 'No aircraft on the feeds near you right now') : '';
+    return;
+  }
+  const a = top.ac;
+  box.className = `lockbox${locked ? ' on' : ''}`;
+  box.innerHTML = `<span class="lk">${locked ? 'LOCKED' : 'ACQUIRING'}</span><b>${esc(label(a))}</b><span>${esc([a.type, a.op, top.altFt != null && !a.ground ? `${n0(Math.round(top.altFt / 100) * 100)} ft` : null, `${(top.d / 1000).toFixed(1)} km`].filter(Boolean).join(' · '))}</span>`;
+  for (const c of [top, ...(st.camRanked ?? []).slice(1, 4)]) if (c && !c.ac.reg) fillReg(c.ac);
+}
+
+function snapshot() {
+  return { t: Date.now(), obs: st.obs ? { ...st.obs } : null, az: st.az, el: st.el, zoom: cam.zoom || 1, sky: st.sky ? [...st.sky] : [], traffic: [...st.traffic] };
+}
+$('cam-shoot').addEventListener('click', async () => {
+  if (cam.busy) return;
+  initAudio();
+  cam.busy = true;
+  const snap = snapshot();
+  const fl = $('cam-flash');
+  fl.classList.remove('go'); void fl.offsetWidth; fl.classList.add('go');
+  beep(1600, 0.05, 0, 'square', 0.04);
+  try { const blob = await grabFrame($('cam-video')); startLock(blob, snap); }
+  catch (e) { toast(esc(e.message)); }
+  finally { cam.busy = false; }
+});
+// Fallback when the live camera isn't allowed: the iPhone's own camera via a file picker.
+$('cam-native').addEventListener('pointerdown', () => { cam.pending = snapshot(); });
+$('cam-file').addEventListener('change', (e) => {
+  const f = e.target.files?.[0];
+  e.target.value = '';
+  if (f) startLock(f, cam.pending ?? snapshot());
+});
+
+// ---------- lock-in: work out which plane is in the shot ----------
+const regKey = (r) => String(r ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+function step(icon, text, cls = '') {
+  const li = document.createElement('li');
+  li.className = cls;
+  li.innerHTML = `<span class="si">${icon}</span><span class="st">${text}</span>`;
+  $('l-steps').append(li);
+  return (t2, c2) => { li.querySelector('.st').innerHTML = t2; if (c2 != null) li.className = c2; };
+}
+async function startLock(blob, snap) {
+  const shot = st.shot = { blob, snap, cands: [], v: null, vscores: {}, pick: null, small: shrinkPhoto(blob).catch(() => blob), alive: true };
+  const live = () => st.shot === shot;
+  location.hash = '#lock'; route();
+  $('l-img').src = URL.createObjectURL(blob);
+  $('l-scan').hidden = false;
+  $('l-steps').innerHTML = ''; $('l-top').innerHTML = ''; $('l-others').innerHTML = ''; $('l-others-h').hidden = true; $('l-claim').hidden = true;
+  const imgsP = photoImages(blob).catch(() => null);
+
+  // 1. Radar: what was where you aimed when you pressed the button.
+  if (!snap.obs) step('⚠️', 'No GPS fix when you took it, so the radar can\'t help. Type the reg if you can read it.', 'warn');
+  else {
+    let r = snap.az != null && snap.el != null ? rank(snap.sky, snap.az, snap.el, 30) : [];
+    if (!r.length && snap.az != null) {
+      r = snap.sky.filter((s) => s.el > -1).map((s) => ({ ...s, off: Math.hypot(diff(s.az, snap.az), s.el - (snap.el ?? s.el)) }))
+        .filter((s) => s.off < 70).sort((a, b) => a.off - b.off);
+    }
+    shot.cands = r.slice(0, 8).map((c) => ({ kind: 'radar', ac: c.ac, c, off: c.off, d: c.d }));
+    const t = shot.cands[0];
+    step('📡', shot.cands.length ? `Radar: <b>${shot.cands.length}</b> aircraft near your aim. Closest: <b>${esc(label(t.ac))}</b>, ${Math.round(t.off)}° off` : 'Radar: nothing near where you aimed', shot.cands.length ? 'ok' : 'warn');
+    const fills = shot.cands.map((c) => fillReg(c.ac));
+    await Promise.race([Promise.allSettled(fills), new Promise((res) => setTimeout(res, 3000))]);
+  }
+  if (!live()) return;
+  scoreShot(shot); renderLock(shot);
+
+  // 2. Airport board, when the radar has nothing close (low planes the free feeds miss).
+  const close = shot.cands.some((c) => c.off < 12 && c.d < 15000);
+  if (!close && snap.obs) {
+    const ap = nearestAirport(await loadAirports(), snap.obs.lat, snap.obs.lon, 15);
+    if (ap) {
+      const upd = step('🛬', `Checking ${esc(ap.name)} arrivals and departures…`);
+      try {
+        const b = await fetchBoard(ap.icao);
+        const km = ap.lat != null ? dist(snap.obs.lat, snap.obs.lon, ap.lat, ap.lon) / 1000 : 5;
+        const items = boardRank(b.list, snap.t, { km, fetchedAt: b.fetchedAt, track: liveTrack, windowMin: 20 }).filter((f) => f.verdict !== 'unlikely').slice(0, 5);
+        for (const f of items) {
+          if (shot.cands.some((c) => (f.reg && regKey(c.ac.reg) === regKey(f.reg)) || (f.hex && c.ac.hex === f.hex))) continue;
+          shot.cands.push({ kind: 'board', flight: f, ac: { hex: f.hex ?? '', reg: f.reg, type: null, desc: f.model, call: f.call, op: f.airline, altFt: null, ground: false } });
+        }
+        upd(`${esc(ap.name)} board: <b>${items.length}</b> flight${items.length === 1 ? '' : 's'} landing or taking off about now`, items.length ? 'ok' : '');
+      } catch (e) { upd(`Airport board unavailable: ${esc(e.message)}`, 'warn'); }
+      if (!live()) return;
+      scoreShot(shot); renderLock(shot);
+    }
+  }
+
+  // 3. Photo AI: livery, type, maybe the registration itself.
+  const updV = step('🧠', 'Photo AI: reading the livery and type…');
+  const imgs = await imgsP;
+  if (!imgs) { updV('Photo AI: couldn\'t read the picture', 'warn'); return finishLock(shot); }
+  const gc = shot.cands.map((c, i) => {
+    c.vid = `c${i}`;
+    const where = c.kind === 'board' ? (c.flight.dir === 'arr' ? 'arriving (landing)' : 'departing (taking off)') : c.ac.ground ? 'on the ground' : c.c?.altFt != null ? `about ${n0(Math.round(c.c.altFt / 500) * 500)} ft, ${(c.d / 1000).toFixed(0)} km away` : '';
+    return { id: c.vid, airline: c.ac.op ?? '', model: c.ac.desc ?? c.ac.type ?? '', reg: c.ac.reg ?? '', flight: c.ac.call ?? c.flight?.number ?? '', where };
+  });
+  const useV = (v) => {
+    shot.v = v; shot.vscores = v.scores ?? {};
+    const bits = [];
+    if (v.airline && v.airline !== 'unknown') bits.push(`${esc(v.airline)} (${Math.round(v.airlineConfidence * 100)}%)`);
+    if (v.aircraftType && v.aircraftType !== 'unknown') bits.push(`${esc(v.aircraftType)} (${Math.round(v.typeConfidence * 100)}%)`);
+    updV(`Photo AI sees: ${bits.length ? bits.join(', ') : 'a plane, but can\'t make out the airline or type'}`, bits.length ? 'ok' : '');
+    if (v.registration) {
+      const hit = shot.cands.find((c) => regKey(c.ac.reg) === regKey(v.registration));
+      if (!hit) {
+        const known = snap.traffic.find((a) => regKey(a.reg) === regKey(v.registration));
+        shot.cands.push({ kind: 'reg', ac: known ?? { hex: '', reg: normReg(v.registration), type: null, call: null, op: null, altFt: null, ground: false }, vid: 'reg' });
+      }
+      if (!$('l-steps').querySelector('.regread')) step('🔤', `Read the registration off the photo: <b>${esc(v.registration)}</b>`, 'ok regread');
+    }
+    if (v.specialLivery && !$('l-steps').querySelector('.livery')) step('🎨', `Special livery spotted${v.liveryNote ? `: ${esc(v.liveryNote)}` : ''}! Big bonus if you claim it.`, 'ok livery');
+    scoreShot(shot); renderLock(shot);
+  };
+  try {
+    const v = await fetchVision(imgs.images, gc, 'quick');
+    if (!live()) return;
+    useV(v);
+    // Unsure and no reg: the slower, sharper model has a go in the background and replaces the answer if surer.
+    if ((v.typeConfidence ?? 0) < 0.6 && !v.registration && gc.length) {
+      const more = step('🔍', 'Taking a closer look with a sharper model…');
+      fetchVision(imgs.images, gc, 'best').then((v2) => {
+        if (!live()) return;
+        if (Math.max(v2.typeConfidence, v2.airlineConfidence) >= Math.max(v.typeConfidence, v.airlineConfidence)) { useV(v2); more('Closer look done', 'ok'); }
+        else more('Closer look: no clearer', '');
+      }).catch(() => more('Closer look: model busy', ''));
+    }
+  } catch (e) { updV(`Photo AI unavailable: ${esc(e.message)}`, 'warn'); }
+  finishLock(shot);
+}
+function finishLock(shot) {
+  if (st.shot !== shot) return;
+  $('l-scan').hidden = true;
+  scoreShot(shot); renderLock(shot);
+  const top = shot.pick ?? shot.cands[0];
+  if (top && top.conf >= 0.75) beep(1320, 0.08), beep(1760, 0.12, 0.08);
+}
+// Each candidate's weight: how close to your aim (radar) or how likely by timetable (board), boosted or cut by
+// the photo AI, and a registration read off the photo all but settles it. An "unknown" weight is mixed in so a
+// lone vague candidate doesn't show as 100%.
+function scoreShot(shot) {
+  const v = shot.v;
+  // With one candidate there's nothing to separate, so trust the AI's own confidence (a little less).
+  const k = !v ? 0 : Object.keys(shot.vscores).length >= 2 ? strengthOf({ ...v, scores: shot.vscores }) : 0.6 * Math.max(v.airlineConfidence ?? 0, v.typeConfidence ?? 0);
+  for (const c of shot.cands) {
+    let w = c.kind === 'radar' ? Math.exp(-c.off / 6) * Math.exp(-c.d / 40000) * (c.ac.ghost ? 0.6 : 1)
+      : c.kind === 'board' ? 0.35 * (c.flight.p ?? 0.3) : 0.6;
+    const s = c.vid ? shot.vscores[c.vid] : undefined;
+    if (s != null && k > 0) w *= Math.exp(5 * k * (s - 0.5));
+    c.regHit = !!(v?.registration && regKey(c.ac.reg) === regKey(v.registration));
+    if (c.regHit) w *= 40;
+    if (c.typed) w = 1e3;
+    c.w = w;
+  }
+  const sum = shot.cands.reduce((a, c) => a + c.w, 0) + 0.15;
+  for (const c of shot.cands) c.conf = c.w / sum;
+  shot.cands.sort((a, b) => b.w - a.w);
+}
+function evidence(shot, c) {
+  const out = [];
+  if (c.kind === 'radar') {
+    out.push(`🎯 ${Math.round(c.off)}° off your aim`);
+    out.push(`📏 ${(c.d / 1000).toFixed(1)} km${c.c?.altFt != null && !c.ac.ground ? `, ${n0(Math.round(c.c.altFt / 100) * 100)} ft` : ''}`);
+    if (c.ac.ghost) out.push('👻 estimated track');
+  }
+  if (c.kind === 'board') {
+    const mins = Math.round((c.flight.wheels - shot.snap.t) / 60000);
+    out.push(`🛬 ${c.flight.dir === 'arr' ? (mins <= 0 ? `landed ~${-mins} min ago` : `lands in ~${mins} min`) : (mins <= 0 ? `took off ~${-mins} min ago` : `takes off in ~${mins} min`)}`);
+  }
+  if (c.typed) out.push('⌨️ typed by you');
+  const s = c.vid ? shot.vscores[c.vid] : undefined;
+  if (s != null && shot.v) out.push(`🧠 photo ${s >= 0.7 ? 'matches' : s >= 0.4 ? 'unsure' : 'doesn\'t match'} (${Math.round(s * 100)}%)`);
+  if (c.regHit) out.push('🔤 reg read off your photo');
+  return out;
+}
+function renderLock(shot) {
+  const top = shot.pick ?? shot.cands[0];
+  if (!top) {
+    $('l-top').innerHTML = '<div class="card"><b>No candidates yet.</b><p class="small">If you can read the registration, type it below. Otherwise try the radar or the airport board.</p></div>';
+    $('l-claim').hidden = true; return;
+  }
+  const pct = Math.round(top.conf * 100);
+  const a = top.ac;
+  const sub = [a.desc ?? a.type, a.op, a.call ?? top.flight?.number].filter(Boolean).join(' · ');
+  $('l-top').innerHTML = `<div class="lock-card ${pct >= 75 ? 'sure' : pct >= 45 ? 'maybe' : 'weak'}">` +
+    `<div class="ring" style="--p:${pct}"><span>${pct}%</span></div>` +
+    `<div class="lc-txt"><span class="lc-state">${pct >= 75 ? 'TARGET LOCKED' : pct >= 45 ? 'PROBABLE' : 'BEST GUESS'}</span><span class="reg">${esc(label(a))}</span><span class="sub">${esc(sub)}</span></div>` +
+    `<span id="l-ref" class="lc-ref"></span>` +
+    `<div class="chips">${evidence(shot, top).map((e) => `<span class="chip">${esc(e)}</span>`).join('')}</div></div>`;
+  if (a.reg) refPhoto(a.reg).then((r) => { if (r && (shot.pick ?? shot.cands[0]) === top && $('l-ref')) $('l-ref').innerHTML = `<img src="${esc(r.thumb)}" alt="Reference photo of ${esc(a.reg)}"><span class="credit">${esc(r.by)} / planespotters.net</span>`; });
+  $('l-claim').hidden = false;
+  $('l-claim').textContent = `Claim ${label(a)}`;
+  const others = shot.cands.filter((c) => c !== top);
+  $('l-others-h').hidden = !others.length;
+  $('l-others').innerHTML = others.map((c) => `<li><button data-i="${shot.cands.indexOf(c)}"><span class="txt"><span class="r">${esc(label(c.ac))} <span class="conf">${Math.round(c.conf * 100)}%</span></span>` +
+    `<span class="sub">${esc([c.ac.desc ?? c.ac.type, c.ac.op].filter(Boolean).join(' · '))}</span><span class="sub">${esc(evidence(shot, c).join(' · '))}</span></span></button></li>`).join('');
+}
+$('l-others').addEventListener('click', (e) => {
+  const i = e.target.closest('button')?.dataset.i;
+  const c = i != null && st.shot?.cands[i];
+  if (c) { st.shot.pick = c; renderLock(st.shot); scrollTo({ top: 0, behavior: 'smooth' }); }
+});
+$('l-manual').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const reg = normReg($('l-manual-reg').value);
+  if (!reg || !st.shot) return;
+  const shot = st.shot;
+  let c = shot.cands.find((x) => regKey(x.ac.reg) === regKey(reg));
+  if (!c) {
+    const known = shot.snap.traffic.find((a) => regKey(a.reg) === regKey(reg));
+    c = { kind: 'reg', ac: known ?? { hex: '', reg, type: null, call: null, op: null, altFt: null, ground: false } };
+    shot.cands.push(c);
+  }
+  c.typed = true; shot.pick = c;
+  $('l-manual-reg').value = '';
+  scoreShot(shot); renderLock(shot);
+});
+$('l-discard').addEventListener('click', () => { st.shot = null; location.hash = '#catch'; });
+$('l-claim').addEventListener('click', async () => {
+  const shot = st.shot;
+  const c = shot && (shot.pick ?? shot.cands[0]);
+  if (!c) return;
+  const btn = $('l-claim');
+  btn.disabled = true; btn.textContent = 'Checking the registration…';
+  try {
+    const details = await lookup(c.ac.reg || c.ac.hex).catch(() => null);
+    const reg = details?.reg ?? c.ac.reg;
+    if (!reg) { toast('No registration known for that one. Type it in if you can read it.'); return; }
+    const v = shot.v, s = c.vid ? shot.vscores[c.vid] : undefined;
+    const sources = c.regHit ? 'reg read' : c.typed ? 'typed reg' : [c.kind === 'radar' && 'live radar', c.kind === 'board' && 'airport board', v && s != null && 'photo AI'].filter(Boolean).join(' + ');
+    const rec = {
+      reg, type: c.ac.type ?? details?.icao ?? null, desc: details?.type ?? c.ac.desc ?? c.flight?.model ?? null, maker: details?.maker ?? null,
+      operator: details?.owner ?? c.ac.op ?? c.flight?.airline ?? null, call: c.ac.call ?? null, hex: c.ac.hex || details?.hex || null,
+      seenAt: new Date(shot.snap.t).toISOString(), lat: shot.snap.obs?.lat ?? null, lon: shot.snap.obs?.lon ?? null,
+      distKm: c.d != null ? +(c.d / 1000).toFixed(1) : null, altFt: c.c?.altFt ?? c.ac.altFt ?? null, photo: await shot.small, notes: null,
+      method: 'camera', matchSource: sources || 'chosen by you', matchConfidence: c.typed ? 1 : +c.conf.toFixed(2), savedAt: new Date().toISOString(),
+      ...(v?.specialLivery && (s == null || s >= 0.5) ? { specialLivery: true, liveryNote: v.liveryNote || null } : {}),
+    };
+    await saveCatch(rec);
+    st.shot = null;
+  } catch (e) { toast(`Save failed: ${esc(e.message)}`); }
+  finally { btn.disabled = false; if (st.shot) renderLock(st.shot); }
+});
+
+// ---------- saving a catch: score before and after, then the reward card ----------
+async function saveCatch(rec) {
+  const before = computeGame(await allSightings());
+  const id = await addSighting(rec);
+  const list = await allSightings();
+  const after = computeGame(list);
+  game = after;
+  const saved = list.find((x) => x.id === id);
+  const per = saved && after.per.get(saved.uid);
+  showReward({ rec: saved ?? rec, per, gain: gains(before, after), after });
+  refreshGame();
+}
+let rewardUrl = null;
+function showReward({ rec, per, gain, after }) {
+  if (rewardUrl) URL.revokeObjectURL(rewardUrl);
+  rewardUrl = rec.photo ? URL.createObjectURL(rec.photo) : null;
+  const box = $('reward');
+  box.innerHTML = rewardHtml({ rec, per, gain, after, photoUrl: rewardUrl });
+  box.hidden = false;
+  const big = gain.rankUp || ['epic', 'legendary'].includes(per?.rarity?.key);
+  fanfare(big);
+  if (big) confetti(box);
+  const el = $('xp-count'), to = gain.xp, t0 = performance.now();
+  const tick = (t) => { const k = Math.min(1, (t - t0) / 1200); el.textContent = n0(Math.round(to * (1 - (1 - k) ** 3))); if (k < 1) requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+  $('reward-ok').addEventListener('click', () => { box.hidden = true; box.innerHTML = ''; location.hash = '#catch'; route(); }, { once: true });
+}
+function confetti(box) {
+  const colors = ['#ffb020', '#4fa3ff', '#4ade80', '#ff6b6b', '#e9b949', '#c084fc'];
+  for (let i = 0; i < 60; i++) {
+    const d = document.createElement('i');
+    d.className = 'confetti';
+    d.style.cssText = `left:${Math.random() * 100}%;background:${colors[i % colors.length]};--dx:${(Math.random() - 0.5) * 200}px;--r:${Math.random() * 720}deg;animation-delay:${Math.random() * 0.4}s;animation-duration:${1.6 + Math.random()}s`;
+    box.append(d);
+  }
+}
+
+// ---------- missions, hangar, league ----------
+function renderMissions() {
+  $('m-career').innerHTML = careerHtml(game);
+  $('m-sorties').innerHTML = sortiesHtml(game);
+  $('m-list').innerHTML = missionsHtml(game);
+}
+function renderHangar() { $('h-stats').innerHTML = hangarHtml(game); }
+
+let lgMode = 'week', lgRows = null, lgAcct = null;
+async function renderLeague(fresh = false) {
+  const a = account();
+  lgAcct = a?.email ?? null;
+  $('lg-body').hidden = !a;
+  if (!a) {
+    $('lg-acct').innerHTML = '<div class="card"><b>Join the league</b><p class="small">Make an account (or sign in) to get on the table. Your log syncs to the cloud too, so it\'s safe if you lose your phone.</p></div>';
+    $('lg-acct').append($('acct'));
+    $('lg-callsign').hidden = true;
+    return;
+  }
+  $('acct-slot').insertAdjacentElement('afterend', $('acct')); // back to the Hangar before clearing this box
+  $('lg-acct').innerHTML = '';
+  $('lg-msg').textContent = 'Loading the table…';
+  try {
+    if (!ls.get('callsign')) {
+      const p = await getProfile();
+      if (p.callsign) ls.set('callsign', p.callsign);
+      else { $('lg-callsign').hidden = false; if (!$('lg-cs').value) $('lg-cs').placeholder = `e.g. ${p.suggested}`; }
+    }
+    await sync().catch(() => {});
+    const { rows, at } = await fetchLeague(fresh);
+    lgRows = rows;
+    $('lg-msg').textContent = `${rows.length} player${rows.length === 1 ? '' : 's'} · updated ${new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    drawLeague();
+  } catch (e) { $('lg-msg').textContent = `Couldn't load the league: ${e.message}`; }
+}
+function drawLeague() {
+  if (!lgRows) return;
+  $('lg-table').innerHTML = leagueHtml(lgRows, lgMode);
+  $('lg-week').classList.toggle('on', lgMode === 'week');
+  $('lg-all').classList.toggle('on', lgMode === 'all');
+}
+$('lg-week').addEventListener('click', () => { lgMode = 'week'; drawLeague(); });
+$('lg-all').addEventListener('click', () => { lgMode = 'all'; drawLeague(); });
+$('lg-rename').addEventListener('click', (e) => { e.preventDefault(); $('lg-callsign').hidden = false; $('lg-cs').value = ls.get('callsign') ?? ''; $('lg-cs').focus(); });
+$('lg-cs-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const cs = $('lg-cs').value.trim();
+  $('lg-cs-msg').textContent = 'Saving…';
+  try {
+    const r = await setCallsign(cs);
+    ls.set('callsign', r.callsign);
+    $('lg-cs-msg').textContent = ''; $('lg-callsign').hidden = true;
+    refreshGame(); renderLeague(true);
+  } catch (err) { $('lg-cs-msg').textContent = `❌ ${err.message}`; }
+});
+addEventListener('sync-state', () => {
+  const a = account()?.email ?? null;
+  if (a !== lgAcct && current === 'league') renderLeague(true);
+  if (!a) ls.set('callsign', '');
+});
+
 // ---------- boot ----------
 $('start').addEventListener('click', start);
-$('nav-spot').addEventListener('click', (e) => { if (!st.started) { e.preventDefault(); show('start'); } });
+if (ls.get('started') && typeof DeviceOrientationEvent?.requestPermission !== 'function') {
+  // Not iOS: no tap needed for motion access, so go straight to the camera.
+  startSensors().then(() => { if (current === 'catch') openCam(); });
+}
+refreshGame();
 route();
 }

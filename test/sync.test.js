@@ -60,7 +60,7 @@ test('sign up, push, pull, photos, deletes, users kept apart', { skip: !PGlite &
   const handle = core({ sql, authUrl: 'https://auth.test', fetch: auth.fetch });
   const call = async (method, path, { token, cookie, body, raw } = {}) => {
     const [p, q] = path.split('?');
-    const route = { '/account/sign-up': 'sign-up', '/account/sign-in': 'sign-in', '/account/me': 'me', '/account/sign-out': 'sign-out', '/catches': 'catches', '/catches/photo': 'photo' }[p];
+    const route = { '/account/sign-up': 'sign-up', '/account/sign-in': 'sign-in', '/account/me': 'me', '/account/sign-out': 'sign-out', '/catches': 'catches', '/catches/photo': 'photo', '/league': 'league', '/account/profile': 'profile' }[p];
     const url = `https://sky.vercel.app/api/sync?route=${route}${q ? `&${q}` : ''}`;
     const headers = { Origin: APP };
     if (token) headers.Authorization = `Bearer ${token}`;
@@ -110,6 +110,23 @@ test('sign up, push, pull, photos, deletes, users kept apart', { skip: !PGlite &
   assert.equal((await call('GET', '/catches', { token: cookieOf(amy) })).body.items.length, 0);
   assert.equal((await call('GET', `/catches/photo?uid=${U1}`, { token: cookieOf(amy) })).status, 404);
   assert.equal((await call('PUT', `/catches/photo?uid=${U1}`, { token: cookieOf(amy), raw: jpeg })).status, 409);
+
+  // league: both users listed (Amy with nothing yet), callsigns, no emails, unique callsigns
+  let lg = await call('GET', '/league?fresh=1', { token: t });
+  assert.equal(lg.status, 200);
+  assert.equal(lg.body.rows.length, 2);
+  const me = lg.body.rows.find((r) => r.you);
+  assert.equal(me.airframes, 2, 'G-EUPT and G-XLEA');
+  assert.ok(me.xp > 0);
+  assert.ok(!JSON.stringify(lg.body).includes('example.com'), 'no emails in the league');
+  assert.match(me.callsign, /^Cadet [0-9A-F]{4}$/);
+  assert.equal((await call('POST', '/account/profile', { token: t, body: { callsign: 'Skyhawk' } })).status, 200);
+  assert.equal((await call('POST', '/account/profile', { token: cookieOf(amy), body: { callsign: 'skyhawk' } })).status, 409);
+  assert.equal((await call('POST', '/account/profile', { token: cookieOf(amy), body: { callsign: '<script>' } })).status, 400);
+  assert.equal((await call('GET', '/account/profile', { token: t })).body.callsign, 'Skyhawk');
+  lg = await call('GET', '/league', { token: cookieOf(amy) });
+  assert.equal(lg.body.rows.find((r) => !r.you).callsign, 'Skyhawk');
+  assert.equal(lg.body.rows.find((r) => r.you).xp, 0);
 
   // delete goes down as a marker, photo goes
   const c2 = pull.body.cursor;

@@ -11,6 +11,7 @@
     {"source": "/test", "destination": "/api/relay?route=test"},
     {"source": "/account/:route", "destination": "/api/sync?route=:route"},
     {"source": "/catches", "destination": "/api/sync?route=catches"},
+    {"source": "/league", "destination": "/api/sync?route=league"},
     {"source": "/catches/photo", "destination": "/api/sync?route=photo"}
   ],
   "headers": [

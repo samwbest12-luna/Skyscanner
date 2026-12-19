@@ -18,7 +18,8 @@ export function buildPrompt(candidates) {
 
 1. From what is actually visible (livery, tail logo, titles, engines, winglets, fuselage length, tail shape), say which airline operates it and which aircraft type it is, as precisely as the photo allows (e.g. "Boeing 737-800", "Airbus A320neo"). Give honest confidences from 0 to 1. Use "unknown" and a low confidence when the photo doesn't show it: a distant silhouette has no readable airline.
 2. Give the registration only if its letters are clearly legible; otherwise an empty string.
-3. For every candidate flight below, score 0 to 1 how consistent the photo is with it: airline livery and aircraft type first; a registration you can actually read settles it; where it was (on the ground, landing, cruising height) only counts where the photo plainly contradicts it. The airline may be the registered owner or a callsign code (e.g. TOM = TUI, EZY = easyJet). Candidates that look the same get the same score. If the photo can't separate them, give similar scores; if none fits, score them all low.
+3. Say whether the paint scheme is a special or non-standard livery (retro/heritage colours, anniversary, sponsor or sports-team scheme, one-off artwork, a different airline's colours) rather than the operator's normal livery, with a few words on what it is. Plain white or a normal livery = false.
+4. For every candidate flight below, score 0 to 1 how consistent the photo is with it: airline livery and aircraft type first; a registration you can actually read settles it; where it was (on the ground, landing, cruising height) only counts where the photo plainly contradicts it. The airline may be the registered owner or a callsign code (e.g. TOM = TUI, EZY = easyJet). Candidates that look the same get the same score. If the photo can't separate them, give similar scores; if none fits, score them all low.
 
 Candidates (id | airline | aircraft | registration | flight | where it was):
 ${rows}`;
@@ -32,11 +33,13 @@ export const SCHEMA = {
     aircraftType: { type: 'STRING' },
     typeConfidence: { type: 'NUMBER' },
     registration: { type: 'STRING' },
+    specialLivery: { type: 'BOOLEAN', description: 'True only for a special / non-standard paint scheme' },
+    liveryNote: { type: 'STRING', description: 'What the special livery is, or empty' },
     features: { type: 'STRING', description: 'Short note of the visual clues used' },
     candidates: { type: 'ARRAY', items: { type: 'OBJECT', properties: { id: { type: 'STRING' }, score: { type: 'NUMBER' } }, required: ['id', 'score'] } },
   },
-  required: ['airline', 'airlineConfidence', 'aircraftType', 'typeConfidence', 'registration', 'features', 'candidates'],
-  propertyOrdering: ['features', 'airline', 'airlineConfidence', 'aircraftType', 'typeConfidence', 'registration', 'candidates'],
+  required: ['airline', 'airlineConfidence', 'aircraftType', 'typeConfidence', 'registration', 'specialLivery', 'liveryNote', 'features', 'candidates'],
+  propertyOrdering: ['features', 'airline', 'airlineConfidence', 'aircraftType', 'typeConfidence', 'registration', 'specialLivery', 'liveryNote', 'candidates'],
 };
 
 // No temperature/topP/topK: deprecated from Gemini 3.6 Flash / 3.5 Flash-Lite on (ignored now, an error later).
@@ -63,6 +66,7 @@ export function parseReply(body, candidates) {
     airline: clip(j.airline, 60) || 'unknown', airlineConfidence: unit(j.airlineConfidence),
     aircraftType: clip(j.aircraftType, 60) || 'unknown', typeConfidence: unit(j.typeConfidence),
     registration: /^[A-Z0-9-]{3,10}$/.test(reg) ? reg : '', features: clip(j.features, 200), scores,
+    specialLivery: j.specialLivery === true, liveryNote: j.specialLivery === true ? clip(j.liveryNote, 80) : '',
   };
 }
 

@@ -102,3 +102,8 @@ addEventListener('log-changed', () => { clearTimeout(soon); soon = setTimeout(sy
 addEventListener('online', () => sync());
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); });
 setInterval(() => { if (document.visibilityState === 'visible') sync(); }, 5 * 60 * 1000);
+
+// ---------- league ----------
+export const fetchLeague = async (fresh = false) => (await api(`/league${fresh ? '?fresh=1' : ''}`)).json();
+export const getProfile = async () => (await api('/account/profile')).json();
+export const setCallsign = async (callsign) => (await api('/account/profile', { method: 'POST', body: { callsign } })).json();
