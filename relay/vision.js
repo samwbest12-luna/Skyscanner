@@ -75,6 +75,25 @@ export function parseReply(body, candidates) {
  * tier 'quick': quick model (12 s), then the best one if that's busy. 'best': the best model only (40 s).
  * Anything else: best (15 s) then quick (10 s). Always one request at a time.
  */
+const BUDGET = 55000;
+let RETRY_WAIT = 2000;
+export const setRetryWait = (ms) => { RETRY_WAIT = ms; }; // tests
+let spare = { at: 0, list: [] };
+/** Other Gemini 3+ Flash models this key can use (the model list is free to read; cached for an hour). Lite first. */
+export async function spareModels(env, fetchFn, skip) {
+  if (Date.now() - spare.at > 3600000) {
+    try {
+      const r = await fetchFn('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000', { headers: { 'x-goog-api-key': env.GEMINI_API_KEY } });
+      const models = r.ok ? (await r.json()).models ?? [] : [];
+      const list = models.filter((m) => (m.supportedGenerationMethods ?? ['generateContent']).includes('generateContent'))
+        .map((m) => String(m.name).replace(/^models\//, ''))
+        .filter((n) => /^gemini-(?:[3-9][\d.]*-flash(?:-lite)?|flash(?:-lite)?-latest)$/.test(n));
+      spare = { at: r.ok ? Date.now() : 0, list: list.sort((a, b) => /lite/.test(b) - /lite/.test(a)) };
+    } catch { spare = { at: 0, list: [] }; }
+  }
+  return spare.list.filter((m) => !skip.has(m)).slice(0, 2);
+}
+
 export async function checkPhoto(body, env, fetchFn = fetch) {
   const images = Array.isArray(body?.images) ? body.images.filter((s) => typeof s === 'string' && /^[A-Za-z0-9+/=]+$/.test(s)).slice(0, 2) : [];
   const candidates = (Array.isArray(body?.candidates) ? body.candidates : []).slice(0, 30).map((c) => ({ id: clip(c?.id, 8), airline: clip(c?.airline, 60), model: clip(c?.model, 60), reg: clip(c?.reg, 12), flight: clip(c?.flight, 10), where: clip(c?.where, 60) }));
@@ -101,15 +120,27 @@ export async function checkPhoto(body, env, fetchFn = fetch) {
     }
     const msg = reply?.error?.message ?? `HTTP ${r.status}`;
     if (r.status === 401 || r.status === 403 || /api key/i.test(msg)) throw Object.assign(new Error(`Gemini: ${msg}`), { status: 502 });
-    tried.push(`${model}: ${r.status === 429 ? 'free quota used up for now' : msg.slice(0, 80)}`); // busy or quota
+    tried.push(`${model}: ${r.status === 429 ? 'free quota used up for now' : /high demand|overloaded/i.test(msg) ? 'busy (Google overloaded)' : msg.slice(0, 80)}`); // busy or quota
     return null;
   };
   // Strictly one after the other: the next model is only asked when the one before was busy (429/503), failed,
   // sent nothing usable or took too long. `tried` in the answer says what was skipped and why.
-  for (const [m, ms] of plan) {
-    if (tried.some((t) => t.startsWith(`${m}:`))) continue;
-    const v = await call(m, ms);
-    if (v) return v;
+  // Everything stays inside BUDGET so Vercel (60 s) never cuts us off mid-answer.
+  const left = () => BUDGET - (Date.now() - t0);
+  const run = async (m, ms, again = false) => {
+    if ((!again && tried.some((t) => t.startsWith(`${m}:`))) || left() < 4000) return null;
+    return call(m, Math.min(ms, left()));
+  };
+  for (const [m, ms] of plan) { const v = await run(m, ms); if (v) return v; }
+  // Both usual models busy (free tier "high demand" spikes). Not for the background 'best' run: the phone
+  // already has an answer then. Try other Flash models this key is offered, then the quick one once more.
+  if (body?.tier !== 'best') {
+    for (const m of await spareModels(env, fetchFn, new Set(plan.map(([x]) => x)))) { const v = await run(m, 12000); if (v) return v; }
+    if (left() > 6000) {
+      await new Promise((ok) => setTimeout(ok, RETRY_WAIT));
+      const v = await run(quick, 12000, true);
+      if (v) return v;
+    }
   }
   throw Object.assign(new Error(`Gemini didn't answer (${tried.join('; ')})`), { status: 503 });
 }

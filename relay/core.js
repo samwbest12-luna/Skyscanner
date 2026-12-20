@@ -14,7 +14,7 @@
 import { heatmapUrl, historyAt } from './history.js';
 import { MODELS, checkPhoto } from './vision.js';
 
-export const VERSION = '15';
+export const VERSION = '16';
 const ALLOWED_ORIGINS = ['https://sky-delta-gold.vercel.app'];
 // This project's own preview deploys (sky-git-<branch>-<team>.vercel.app) may use /vision too.
 const PREVIEW = /^https:\/\/sky-[a-z0-9-]+\.vercel\.app$/;
@@ -245,7 +245,8 @@ export async function handle(req, env = {}, opts = {}) {
         const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000', { headers: { 'x-goog-api-key': env.GEMINI_API_KEY } });
         const names = new Set(((await r.json().catch(() => ({}))).models ?? []).map((m) => String(m.name).replace(/^models\//, '')));
         const models = /^[a-z0-9.,-]{3,200}$/.test(env.GEMINI_MODEL ?? '') ? env.GEMINI_MODEL.split(',') : MODELS;
-        gem = r.ok ? `✅ set · ${models.map((m) => `${m} ${names.has(m) ? '✅' : '❌ not offered'}`).join(' · ')}` : `❌ key set but Google said HTTP ${r.status}`;
+        const spares = [...names].filter((n) => !models.includes(n) && /^gemini-(?:[3-9][\d.]*-flash(?:-lite)?|flash(?:-lite)?-latest)$/.test(n));
+        gem = r.ok ? `✅ set · ${models.map((m) => `${m} ${names.has(m) ? '✅' : '❌ not offered'}`).join(' · ')} · spares when busy: ${spares.join(', ') || 'none'}` : `❌ key set but Google said HTTP ${r.status}`;
       } catch (e) { gem = `❌ key set, model list failed: ${e.message}`; }
     }
     const rows = [...Object.entries(feeds).map(([n, v]) => [n, v.startsWith('ok') ? `✅ ${v.slice(3)} aircraft (${detail[n].ms} ms)` : `❌ ${v}`]),

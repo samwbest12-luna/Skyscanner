@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { clampBox, findPlaneBox, localScores, noneMatch, regHit, rerank, strengthOf, typeFamily } from '../vision.js';
-import { MODELS, buildRequest, checkPhoto, parseReply, thinkingFor } from '../relay/vision.js';
+import { MODELS, buildRequest, checkPhoto, parseReply, setRetryWait, thinkingFor } from '../relay/vision.js';
+setRetryWait(0);
 import { handle } from '../relay/core.js';
 
 function sky(w, h, fn) {
@@ -138,8 +139,31 @@ test('checkPhoto tiers: quick asks the lite model first, best asks only the best
   v = await checkPhoto(body('best'), { GEMINI_API_KEY: 'k' }, fake(() => false));
   assert.deepEqual(calls, [MODELS[0]]);
   await assert.rejects(checkPhoto(body('best'), { GEMINI_API_KEY: 'k' }, fake(() => true)), (e) => e.status === 503);
-  // A single model configured: asked once, not twice.
+  // A single model configured: asked once in the plan (not as best AND quick), plus the one deliberate retry.
   calls.length = 0;
   await assert.rejects(checkPhoto(body('quick'), { GEMINI_API_KEY: 'k', GEMINI_MODEL: 'gemini-x' }, fake(() => true)));
-  assert.deepEqual(calls, ['gemini-x']);
+  assert.deepEqual(calls, ['gemini-x', 'gemini-x']);
+});
+
+test('checkPhoto: both usual models busy -> spare Flash models from the key\'s list, then one retry', async () => {
+  const calls = [];
+  let listed = 0;
+  const fetch = async (url) => {
+    if (url.includes('models?')) {
+      listed++;
+      return new Response(JSON.stringify({ models: ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-2.5-flash', 'gemini-3-pro', 'gemini-flash-latest', 'gemma-3-27b-it'].map((n) => ({ name: `models/${n}`, supportedGenerationMethods: ['generateContent'] })) }));
+    }
+    const m = url.match(/models\/([^:]+)/)[1];
+    calls.push(m);
+    return m === 'gemini-flash-latest' ? new Response(JSON.stringify(reply(ans))) : new Response(JSON.stringify({ error: { message: 'This model is currently experiencing high demand.' } }), { status: 503 });
+  };
+  const body = { images: ['QUJD'], candidates: [{ id: 'b5', airline: 'TUI', model: '737' }], tier: 'quick' };
+  const v = await checkPhoto(body, { GEMINI_API_KEY: 'k' }, fetch);
+  assert.equal(v.model, 'gemini-flash-latest');
+  assert.deepEqual(calls, ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.1-flash-lite', 'gemini-flash-latest']);
+  assert.match(v.tried.join(), /busy \(Google overloaded\)/);
+  // background 'best' run never fans out
+  calls.length = 0;
+  await assert.rejects(checkPhoto({ ...body, tier: 'best' }, { GEMINI_API_KEY: 'k' }, fetch));
+  assert.deepEqual(calls, ['gemini-3.8-flash']);
 });
