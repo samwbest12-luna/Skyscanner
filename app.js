@@ -1,14 +1,15 @@
-import { boardRank, cameraDirection, diff, dist, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=34';
-import { readExif } from './exif.js?v=34';
-import { localScores, noneMatch, photoImages, regHit, rerank, strengthOf } from './vision.js?v=34';
-import { loadAirports } from './airports.js?v=34';
-import { geekLines } from './facts.js?v=34';
-import { airframeFacts, cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchAvio, fetchNearby, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=34';
-import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=34';
-import { account, fetchLeague, forgotPassword, getProfile, resetEmail, resetPassword, setCallsign, signIn, signOut, sync, syncState } from './sync.js?v=34';
-import { computeGame, gains } from './game.js?v=34';
-import { cameraOn, currentZoom, grabFrame, holdCamera, openCamera, project, setZoom, stopCamera } from './camera.js?v=34';
-import { careerHtml, hangarHtml, hudHtml, leagueHtml, missionsHtml, rewardHtml, sortiesHtml } from './ui.js?v=34';
+import { boardRank, cameraDirection, diff, dist, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=35';
+import { readExif } from './exif.js?v=35';
+import { localScores, noneMatch, photoImages, regHit, rerank, strengthOf } from './vision.js?v=35';
+import { loadAirports } from './airports.js?v=35';
+import { geekLines } from './facts.js?v=35';
+import { airframeFacts, cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchAvio, fetchNearby, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=35';
+import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=35';
+import { account, fetchLeague, forgotPassword, getProfile, resetEmail, resetPassword, setCallsign, signIn, signOut, sync, syncState } from './sync.js?v=35';
+import { computeGame, gains } from './game.js?v=35';
+import { cameraOn, currentZoom, grabFrame, holdCamera, openCamera, project, setZoom, stopCamera } from './camera.js?v=35';
+import { dexDetailHtml, dexGridHtml, dexHeaderHtml } from './dexui.js?v=35';
+import { careerHtml, hangarHtml, hudHtml, leagueHtml, missionsHtml, rewardHtml, sortiesHtml } from './ui.js?v=35';
 
 {
 const $ = (id) => document.getElementById(id);
@@ -28,13 +29,13 @@ const st = {
 };
 
 // ---------- routing ----------
-const VIEWS = ['catch', 'spot', 'photo', 'lock', 'confirm', 'missions', 'league', 'log', 'settings'];
+const VIEWS = ['catch', 'spot', 'photo', 'lock', 'confirm', 'missions', 'dex', 'league', 'log', 'settings'];
 let current = null;
 function show(view) {
   for (const v of VIEWS) $(`view-${v}`).hidden = v !== view;
   const tab = { spot: 'catch', photo: 'catch', lock: 'catch', confirm: 'catch', settings: null }[view] ?? view;
   $('gear').classList.toggle('on', view === 'settings');
-  for (const t of ['catch', 'missions', 'league', 'log']) $(`nav-${t}`).classList.toggle('on', t === tab);
+  for (const t of ['catch', 'missions', 'dex', 'league', 'log']) $(`nav-${t}`).classList.toggle('on', t === tab);
   document.body.classList.toggle('camera-mode', view === 'catch');
   const prev = current;
   current = view;
@@ -45,6 +46,7 @@ function show(view) {
   if (view === 'settings') { $('acct-slot').insertAdjacentElement('afterend', $('acct')); $('set-cs').value = ls.get('callsign') ?? ''; $('set-cs-msg').textContent = ''; }
   if (view === 'missions') renderMissions();
   if (view === 'league') renderLeague();
+  if (view === 'dex') renderDex();
   if (view !== prev) scrollTo(0, 0);
 }
 function route() {
@@ -52,6 +54,7 @@ function route() {
   if (h === '#log') return show('log');
   if (h === '#missions') return show('missions');
   if (h === '#league') return show('league');
+  if (h === '#dex') return show('dex');
   if (h === '#settings') return show('settings');
   if (st.chosen) return show('confirm');
   if (h === '#lock' && st.shot) return show('lock');
@@ -954,6 +957,7 @@ async function refreshGame() {
   $('cam-sorties').innerHTML = `<a href="#missions">🧭 ${done}/3 sorties</a>${game.streak.current ? `<a href="#missions">🔥 ${game.streak.current}${game.streak.caughtToday ? '' : ' · catch one today!'}</a>` : ''}`;
   if (current === 'missions') renderMissions();
   if (current === 'log') renderHangar();
+  if (current === 'dex') renderDex();
 }
 addEventListener('log-changed', refreshGame);
 addEventListener('log-refreshed', refreshGame);
@@ -1456,6 +1460,45 @@ function confetti(box) {
   }
 }
 
+// ---------- Hangardex ----------
+let dxMode = 'types', dxFilter = 'all', dxMedia, dxUrls = [], dxSights = new Map();
+const dexMedia = () => (dxMedia ??= fetch('dex-media.json?v=35').then((r) => (r.ok ? r.json() : null)).catch(() => null));
+// Your photos of a dex entry, newest first, as object URLs (revoked on the next draw).
+function dexShots(mode, id) {
+  const rec = (mode === 'airlines' ? game?.dex.airlines : game?.dex.types)?.get(id);
+  if (!rec) return [];
+  return rec.uids.map((u) => dxSights.get(u)).filter((s) => s?.photo).reverse().map((s) => {
+    const url = URL.createObjectURL(s.photo); dxUrls.push(url);
+    return { url, reg: s.reg, when: s.seenAt };
+  });
+}
+async function renderDex() {
+  const items = await allSightings().catch(() => []);
+  dxSights = new Map(items.map((s) => [s.uid ?? `${String(s.reg).toUpperCase()}@${s.seenAt}`, s]));
+  try { game = computeGame(items); } catch { return; }
+  const media = await dexMedia();
+  dxUrls.forEach(URL.revokeObjectURL); dxUrls = [];
+  for (const b of $('dx-mode').children) b.classList.toggle('on', b.dataset.m === dxMode);
+  for (const b of $('dx-filter').children) b.classList.toggle('on', b.dataset.f === dxFilter);
+  $('dx-head').innerHTML = dexHeaderHtml(game, dxMode);
+  $('dx-grid').innerHTML = dexGridHtml(game, dxMode, { media, filter: dxFilter, photoFor: (id) => dexShots(dxMode, id)[0]?.url ?? null });
+}
+$('dx-mode').addEventListener('click', (e) => { const m = e.target.closest('button')?.dataset.m; if (m) { dxMode = m; renderDex(); } });
+$('dx-filter').addEventListener('click', (e) => { const f = e.target.closest('button')?.dataset.f; if (f) { dxFilter = f; renderDex(); } });
+$('dx-grid').addEventListener('click', async (e) => {
+  const id = e.target.closest('.dx-card')?.dataset.id;
+  if (!id || !game) return;
+  const rec = (dxMode === 'airlines' ? game.dex.airlines : game.dex.types).get(id);
+  $('dx-sheet-body').innerHTML = dexDetailHtml(game, dxMode, id, { media: await dexMedia(), shots: dexShots(dxMode, id), count: rec?.uids.length ?? 0 });
+  $('dx-sheet').hidden = false;
+});
+$('dx-sheet-body').addEventListener('click', (e) => {
+  if (e.target.tagName !== 'IMG' || !e.target.src.startsWith('blob:')) return;
+  $('photo-full-img').src = e.target.src; $('photo-full').hidden = false;
+});
+$('dx-close').addEventListener('click', () => { $('dx-sheet').hidden = true; });
+$('dx-sheet').addEventListener('click', (e) => { if (e.target.id === 'dx-sheet') $('dx-sheet').hidden = true; });
+
 // ---------- missions, hangar, league ----------
 function renderMissions() {
   $('m-career').innerHTML = careerHtml(game);
@@ -1493,7 +1536,11 @@ function drawLeague() {
   $('lg-table').innerHTML = leagueHtml(lgRows, lgMode);
   $('lg-week').classList.toggle('on', lgMode === 'week');
   $('lg-all').classList.toggle('on', lgMode === 'all');
+  $('lg-types').classList.toggle('on', lgMode === 'types');
+  $('lg-airlines').classList.toggle('on', lgMode === 'airlines');
 }
+$('lg-types').addEventListener('click', () => { lgMode = 'types'; drawLeague(); });
+$('lg-airlines').addEventListener('click', () => { lgMode = 'airlines'; drawLeague(); });
 $('lg-week').addEventListener('click', () => { lgMode = 'week'; drawLeague(); });
 $('lg-all').addEventListener('click', () => { lgMode = 'all'; drawLeague(); });
 $('lg-rename').addEventListener('click', (e) => { e.preventDefault(); $('lg-callsign').hidden = false; $('lg-cs').value = ls.get('callsign') ?? ''; $('lg-cs').focus(); });

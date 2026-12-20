@@ -1,6 +1,7 @@
 // Game screens: rank insignia, the HUD, missions/career, league table, hangar stats and the catch reward card.
 // Render functions return HTML strings; everything that came from a user or a feed goes through esc().
-import { RANKS, TIER_NAMES } from './game.js?v=34';
+import { RANKS, TIER_NAMES } from './game.js?v=35';
+import { DEX_AIRLINES, DEX_TYPES } from './dex.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const n = (x) => Number(x ?? 0).toLocaleString('en-GB');
@@ -86,14 +87,15 @@ export function missionsHtml(g) {
 
 // ---------- league ----------
 export function leagueHtml(rows, mode) {
-  const key = mode === 'week' ? 'weekXp' : 'xp';
-  const list = [...rows].sort((a, b) => b[key] - a[key] || b.xp - a.xp || a.callsign.localeCompare(b.callsign));
+  const key = { week: 'weekXp', all: 'xp', types: 'dexTypes', airlines: 'dexAirlines' }[mode] ?? 'xp';
+  const unit = { types: `/${DEX_TYPES.length}`, airlines: `/${DEX_AIRLINES.length}` }[mode] ?? 'XP';
+  const list = [...rows].sort((a, b) => (b[key] ?? 0) - (a[key] ?? 0) || b.xp - a.xp || a.callsign.localeCompare(b.callsign));
   if (!list.length) return '<p class="small">Nobody in the league yet.</p>';
   return `<ol class="league">${list.map((r, i) => {
     const pos = i + 1, cls = [r.you ? 'you' : '', pos <= 3 ? `p${pos}` : ''].join(' ');
     return `<li class="${cls}"><span class="pos">${pos <= 3 ? ['🥇', '🥈', '🥉'][i] : pos}</span>${insignia(r.rank.i, 34)}` +
-      `<span class="ltxt"><b>${esc(r.callsign)}${r.you ? ' <span class="tag">you</span>' : ''}</b><span class="small">${esc(r.rank.name)} · ${n(r.airframes)} airframes · ${n(r.types)} types · ${n(r.countries)} countries${r.streak ? ` · 🔥${r.streak}` : ''}</span></span>` +
-      `<span class="lxp">${n(r[key])}<span class="small">XP</span></span></li>`;
+      `<span class="ltxt"><b>${esc(r.callsign)}${r.you ? ' <span class="tag">you</span>' : ''}</b><span class="small">${esc(r.rank.name)} · ${n(r.airframes)} airframes · ${n(r.dexTypes ?? r.types)} types · ${n(r.dexAirlines ?? 0)} airlines · ${n(r.countries)} countries${r.streak ? ` · 🔥${r.streak}` : ''}</span></span>` +
+      `<span class="lxp">${n(r[key] ?? 0)}<span class="small">${unit}</span></span></li>`;
   }).join('')}</ol>`;
 }
 
@@ -112,8 +114,8 @@ export function hangarHtml(g) {
 export function rewardHtml({ rec, per, gain, after, photoUrl }) {
   const rar = per?.rarity ?? { key: 'common', name: 'Common' };
   const lines = (per?.lines ?? []).map((l, i) => `<li style="--d:${i}"><span>${esc(l.label)}</span><b>+${n(l.xp)}</b></li>`).join('');
-  const extra = gain.unlocked.map((e) => `<li class="unlock" style="--d:${(per?.lines?.length ?? 0) + 1}"><span>${e.kind === 'sortie' ? '🧭 Sortie done' : '🏅 Medal'}: ${esc(e.label)}</span><b>+${n(e.xp)}</b></li>`).join('');
-  const firsts = [per?.newReg && 'NEW AIRFRAME', per?.newType && 'NEW TYPE', per?.newCountry && 'NEW COUNTRY'].filter(Boolean);
+  const extra = gain.unlocked.map((e) => `<li class="unlock" style="--d:${(per?.lines?.length ?? 0) + 1}"><span>${{ sortie: '🧭 Sortie done', dex: '📖 New in the Hangardex', dexm: '📖 Hangardex milestone', dexset: '📖 Hangardex set' }[e.kind] ?? '🏅 Medal'}: ${esc(e.label)}</span><b>+${n(e.xp)}</b></li>`).join('');
+  const firsts = [per?.newReg && 'NEW AIRFRAME', per?.newType && 'NEW TYPE', per?.newCountry && 'NEW COUNTRY', per?.dexNew?.length && 'NEW IN DEX'].filter(Boolean);
   return `<div class="reward-card r-${rar.key}">` +
     `<div class="rar">${esc(rar.name)}</div>` +
     (photoUrl ? `<img src="${photoUrl}" alt="">` : '') +

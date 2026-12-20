@@ -19,7 +19,7 @@ if (location.hostname.endsWith('github.io')) location.replace('https://sky-delta
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=34">
+<link rel="stylesheet" href="style.css?v=35">
 </head>
 <body>
 <header class="hud">
@@ -95,11 +95,20 @@ if (location.hostname.endsWith('github.io')) location.replace('https://sky-delta
       <p class="small" id="lg-cs-msg"></p>
     </div>
     <div id="lg-body" hidden>
-      <div class="seg"><button id="lg-week" class="on">This week</button><button id="lg-all">All time</button></div>
+      <div class="seg"><button id="lg-week" class="on">This week</button><button id="lg-all">All time</button><button id="lg-types">Types</button><button id="lg-airlines">Airlines</button></div>
       <p class="small" id="lg-msg"></p>
       <div id="lg-table"></div>
       <p class="small">Points come from each player's synced log, scored the same way on the server. Weeks run Monday to Sunday (UK time in winter). <a href="#" id="lg-rename">Change callsign</a></p>
     </div>
+  </section>
+
+  <section id="view-dex" class="view" hidden>
+    <h2>Hangardex</h2>
+    <div class="seg" id="dx-mode"><button data-m="types" class="on">✈️ Types</button><button data-m="airlines">🏷️ Airlines</button></div>
+    <div id="dx-head"></div>
+    <div class="seg" id="dx-filter"><button data-f="all" class="on">All</button><button data-f="got">Caught</button><button data-f="miss">Missing</button></div>
+    <div id="dx-grid"></div>
+    <p class="small">Rarity is based on roughly how many of each type (or each airline's fleet) fly worldwide. Only catches that earn XP count. Logos and reference photos come from Wikimedia Commons; tap an entry for the credit.</p>
   </section>
 
   <section id="view-spot" class="view" hidden>
@@ -237,6 +246,7 @@ if (location.hostname.endsWith('github.io')) location.replace('https://sky-delta
 <nav class="tabbar">
   <a href="#catch" id="nav-catch"><span>🎯</span>Catch</a>
   <a href="#missions" id="nav-missions"><span>🏅</span>Missions</a>
+  <a href="#dex" id="nav-dex"><span>📖</span>Dex</a>
   <a href="#league" id="nav-league"><span>🏆</span>League</a>
   <a href="#log" id="nav-log"><span>🛩️</span>Hangar</a>
 </nav>
@@ -244,6 +254,12 @@ if (location.hostname.endsWith('github.io')) location.replace('https://sky-delta
 <div id="reward" class="reward" hidden></div>
 <div id="toasts" class="toasts" aria-live="polite"></div>
 
+<div id="dx-sheet" class="sheet" hidden>
+  <div class="sheet-box">
+    <div id="dx-sheet-body" class="sheet-text"></div>
+    <div class="row"><button id="dx-close" class="ghost">Close</button></div>
+  </div>
+</div>
 <div id="photo-full" class="photo-full" hidden><img id="photo-full-img" alt="Your photo, full screen"><span class="small">Tap to close</span></div>
 <div id="sheet" class="sheet" hidden>
   <div class="sheet-box">
@@ -252,6 +268,6 @@ if (location.hostname.endsWith('github.io')) location.replace('https://sky-delta
   </div>
 </div>
 
-<script type="module" src="app.js?v=34"></script>
+<script type="module" src="app.js?v=35"></script>
 </body>
 </html>
