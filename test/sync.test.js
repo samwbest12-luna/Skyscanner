@@ -189,3 +189,25 @@ test('forgotten password: email link, reset, straight back in', { skip: !PGlite 
   assert.equal((await post('sign-in', { email: 'jon@example.com', password: 'oldpassword' })).status, 401);
   assert.equal((await post('sign-in', { email: 'jon@example.com', password: 'newpassword1' })).status, 200);
 });
+
+test('airframe facts route: looks up once, then serves the cache', { skip: !PGlite && 'pglite not installed' }, async () => {
+  const db = new PGlite();
+  const sql = async (strings, ...vals) => (await db.query(strings.reduce((a, s, i) => a + `$${i}` + s), vals)).rows;
+  let calls = 0;
+  const fetch = async (url) => {
+    if (!url.includes('generativelanguage')) return new Response('{}', { status: 404 });
+    calls++;
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '- First flew in 2019.' }] }, groundingMetadata: { webSearchQueries: ['x'], groundingChunks: [{ web: { uri: 'https://example.org/a', title: 'example.org' } }], groundingSupports: [{ segment: { text: 'First flew in 2019.' }, groundingChunkIndices: [0] }] } }] }), { status: 200 });
+  };
+  const handle = core({ sql, authUrl: 'https://auth.test', fetch, env: { GEMINI_API_KEY: 'k' } });
+  const get = async (q) => { const r = await handle(new Request(`https://sky.vercel.app/api/sync?route=airframe&${q}`, { headers: { Origin: APP } })); return { status: r.status, body: await r.json() }; };
+  assert.equal((await get('reg=not%20a%20reg')).status, 400);
+  const a = await get('reg=a6-evs&type=A380');
+  assert.equal(a.status, 200);
+  assert.equal(a.body.cached, false);
+  assert.equal(a.body.facts[0].text, 'First flew in 2019.');
+  const b = await get('reg=A6-EVS');
+  assert.equal(b.body.cached, true);
+  assert.equal(b.body.facts.length, 1);
+  assert.equal(calls, 1, 'one Gemini call per registration');
+});

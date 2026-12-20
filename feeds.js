@@ -180,3 +180,16 @@ export async function fetchVision(images, candidates, tier = 'quick') {
   if (!r.ok) throw new Error(body.error || `relay HTTP ${r.status}`);
   return body;
 }
+
+/** Web-sourced facts about one airframe (via the relay, Gemini + Google Search). Kept on the phone once answered. */
+export async function airframeFacts(reg, { type, op } = {}) {
+  const k = `af:${String(reg).toUpperCase()}`;
+  try { const c = JSON.parse(lsGet(k) || 'null'); if (c) return c; } catch {}
+  const q = new URLSearchParams({ reg: String(reg).toUpperCase() });
+  if (type) q.set('type', type); if (op) q.set('op', op);
+  const r = await fetch(`${relayUrl()}/airframe?${q}`);
+  const out = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(out.error || `HTTP ${r.status}`);
+  try { localStorage.setItem(k, JSON.stringify({ facts: out.facts ?? [] })); } catch {}
+  return out;
+}
