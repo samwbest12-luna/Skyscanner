@@ -342,3 +342,4 @@ img.dx-hero{cursor:zoom-in}
 .dx-grp{grid-column:1/-1;margin:10px 0 0;font:800 20px 'Barlow Condensed',sans-serif;color:var(--dim)}
 .dx-sets summary{cursor:pointer;font-weight:600;color:var(--dim)}
 .sil{color:#2f5285}.dx-card.miss .dx-badge{opacity:.6}.dx-card.miss .dx-logo{opacity:.5}
+.dx-badge.fallback{display:none}.nologo .dx-logo{display:none}.nologo .dx-badge.fallback{display:inline-block}.dx-card.got .dx-img.nologo{background:#081428}

@@ -20,7 +20,7 @@ function art(e, mode, got, media, photoUrl) {
   if (mode === 'airlines') {
     const m = media?.logos?.[e.id];
     if (got && photoUrl && !m) return `<img class="dx-photo" src="${photoUrl}" alt="">`;
-    return m ? logoImg(m, `${e.name} logo`) : badge(e);
+    return m ? `${logoImg(m, `${e.name} logo`)}${badge(e, 'fallback')}` : badge(e);
   }
   if (got && photoUrl) return `<img class="dx-photo" src="${photoUrl}" alt="">`;
   if (got && media?.photos?.[e.id]) return `<img class="dx-photo" src="${esc(media.photos[e.id].url)}" alt="" loading="lazy" referrerpolicy="no-referrer">`;
@@ -68,7 +68,7 @@ export function dexDetailHtml(g, mode, id, { media, shots = [], count = 0 } = {}
   const rec = bookFor(g, mode).get(id);
   const ref = mode === 'airlines' ? media?.logos?.[id] : media?.photos?.[id];
   const hero = shots[0]?.url ? `<img class="dx-hero" src="${shots[0].url}" alt="Your photo">`
-    : mode === 'airlines' ? `<div class="dx-hero logo">${ref ? logoImg(ref, `${e.name} logo`) : badge(e, 'big')}</div>`
+    : mode === 'airlines' ? `<div class="dx-hero logo">${ref ? `${logoImg(ref, `${e.name} logo`)}${badge(e, 'big fallback')}` : badge(e, 'big')}</div>`
     : ref ? `<img class="dx-hero" src="${esc(ref.url)}" alt="${esc(e.name)}" referrerpolicy="no-referrer">` : `<div class="dx-hero">${silhouette(e.shape, 'sil')}</div>`;
   const credit = ref && !(shots[0]?.url && mode !== 'airlines') ? `<p class="small credit">${mode === 'airlines' ? 'Logo' : 'Photo'}: ${esc(ref.by ?? 'Wikimedia Commons')}${ref.lic ? ` · ${esc(ref.lic)}` : ''} · <a href="${esc(ref.page)}" target="_blank" rel="noopener">Wikimedia Commons</a></p>` : '';
   const codes = mode === 'airlines' ? `Callsign ${e.codes.join(' / ')}${e.iata ? ` · IATA ${e.iata}` : ''}` : `ICAO ${e.codes.join(' / ')}`;

@@ -1,15 +1,15 @@
-import { boardRank, cameraDirection, diff, dist, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=35';
-import { readExif } from './exif.js?v=35';
-import { localScores, noneMatch, photoImages, regHit, rerank, strengthOf } from './vision.js?v=35';
-import { loadAirports } from './airports.js?v=35';
-import { geekLines } from './facts.js?v=35';
-import { airframeFacts, cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchAvio, fetchNearby, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=35';
-import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=35';
-import { account, fetchLeague, forgotPassword, getProfile, resetEmail, resetPassword, setCallsign, signIn, signOut, sync, syncState } from './sync.js?v=35';
-import { computeGame, gains } from './game.js?v=35';
-import { cameraOn, currentZoom, grabFrame, holdCamera, openCamera, project, setZoom, stopCamera } from './camera.js?v=35';
-import { dexDetailHtml, dexGridHtml, dexHeaderHtml } from './dexui.js?v=35';
-import { careerHtml, hangarHtml, hudHtml, leagueHtml, missionsHtml, rewardHtml, sortiesHtml } from './ui.js?v=35';
+import { boardRank, cameraDirection, diff, dist, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=36';
+import { readExif } from './exif.js?v=36';
+import { localScores, noneMatch, photoImages, regHit, rerank, strengthOf } from './vision.js?v=36';
+import { loadAirports } from './airports.js?v=36';
+import { geekLines } from './facts.js?v=36';
+import { airframeFacts, cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchAvio, fetchNearby, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=36';
+import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=36';
+import { account, fetchLeague, forgotPassword, getProfile, resetEmail, resetPassword, setCallsign, signIn, signOut, sync, syncState } from './sync.js?v=36';
+import { computeGame, gains } from './game.js?v=36';
+import { cameraOn, currentZoom, grabFrame, holdCamera, openCamera, project, setZoom, stopCamera } from './camera.js?v=36';
+import { dexDetailHtml, dexGridHtml, dexHeaderHtml } from './dexui.js?v=36';
+import { careerHtml, hangarHtml, hudHtml, leagueHtml, missionsHtml, rewardHtml, sortiesHtml } from './ui.js?v=36';
 
 {
 const $ = (id) => document.getElementById(id);
@@ -1462,7 +1462,7 @@ function confetti(box) {
 
 // ---------- Hangardex ----------
 let dxMode = 'types', dxFilter = 'all', dxMedia, dxUrls = [], dxSights = new Map();
-const dexMedia = () => (dxMedia ??= fetch('dex-media.json?v=35').then((r) => (r.ok ? r.json() : null)).catch(() => null));
+const dexMedia = () => (dxMedia ??= fetch('dex-media.json?v=36').then((r) => (r.ok ? r.json() : null)).catch(() => null));
 // Your photos of a dex entry, newest first, as object URLs (revoked on the next draw).
 function dexShots(mode, id) {
   const rec = (mode === 'airlines' ? game?.dex.airlines : game?.dex.types)?.get(id);
@@ -1496,6 +1496,8 @@ $('dx-sheet-body').addEventListener('click', (e) => {
   if (e.target.tagName !== 'IMG' || !e.target.src.startsWith('blob:')) return;
   $('photo-full-img').src = e.target.src; $('photo-full').hidden = false;
 });
+// A logo that won't load (offline, Commons down): show the colour badge instead.
+document.addEventListener('error', (e) => { if (e.target.classList?.contains('dx-logo')) e.target.closest('.dx-img, .dx-hero')?.classList.add('nologo'); }, true);
 $('dx-close').addEventListener('click', () => { $('dx-sheet').hidden = true; });
 $('dx-sheet').addEventListener('click', (e) => { if (e.target.id === 'dx-sheet') $('dx-sheet').hidden = true; });
 

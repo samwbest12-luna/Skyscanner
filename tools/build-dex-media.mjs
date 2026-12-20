@@ -22,7 +22,7 @@ const codes = [...new Set(DEX_AIRLINES.flatMap((e) => e.codes))];
 const q = `SELECT ?a ?aLabel ?icao ?logo ?end WHERE { VALUES ?icao { ${codes.map((c) => `"${c}"`).join(' ')} }
   ?a wdt:P230 ?icao . ?a wdt:P154 ?logo . OPTIONAL { ?a wdt:P576 ?end } SERVICE wikibase:label { bd:serviceParam wikibase:language "en". } }`;
 const wd = await getJson(`https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(q)}`);
-const rows = wd.results.bindings.map((b) => ({ icao: b.icao.value, label: b.aLabel.value, logo: decodeURIComponent(b.logo.value.split('/FilePath/')[1]), ended: !!b.end }));
+const rows = wd.results.bindings.map((b) => ({ icao: b.icao.value, label: b.aLabel.value, logo: decodeURIComponent(b.logo.value.split('FilePath/')[1]), ended: !!b.end }));
 const logos = {};
 for (const e of DEX_AIRLINES) {
   const name = norm(e.name).split(' ')[0];
