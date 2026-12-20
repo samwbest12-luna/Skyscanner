@@ -300,3 +300,8 @@ button.linkish{background:none;color:var(--sky);min-height:36px;padding:4px 0;fo
 .af ul{margin:2px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:4px}
 .af-src{font-size:11px;white-space:normal}.af-src a{color:var(--sky)}
 .af-wait{animation:pulse 1.6s infinite}
+
+.sheet-photo{width:100%;max-height:45dvh;object-fit:contain;border-radius:12px;background:#000;cursor:zoom-in}
+.photo-full{position:fixed;inset:0;z-index:80;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+.photo-full[hidden]{display:none}
+.photo-full img{max-width:100%;max-height:calc(100dvh - 60px);object-fit:contain;touch-action:pinch-zoom}

@@ -19,7 +19,7 @@ if (location.hostname.endsWith('github.io')) location.replace('https://sky-delta
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=33">
+<link rel="stylesheet" href="style.css?v=34">
 </head>
 <body>
 <header class="hud">
@@ -244,6 +244,7 @@ if (location.hostname.endsWith('github.io')) location.replace('https://sky-delta
 <div id="reward" class="reward" hidden></div>
 <div id="toasts" class="toasts" aria-live="polite"></div>
 
+<div id="photo-full" class="photo-full" hidden><img id="photo-full-img" alt="Your photo, full screen"><span class="small">Tap to close</span></div>
 <div id="sheet" class="sheet" hidden>
   <div class="sheet-box">
     <div id="sheet-text" class="sheet-text"></div>
@@ -251,6 +252,6 @@ if (location.hostname.endsWith('github.io')) location.replace('https://sky-delta
   </div>
 </div>
 
-<script type="module" src="app.js?v=33"></script>
+<script type="module" src="app.js?v=34"></script>
 </body>
 </html>

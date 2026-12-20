@@ -1,14 +1,14 @@
-import { boardRank, cameraDirection, diff, dist, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=33';
-import { readExif } from './exif.js?v=33';
-import { localScores, noneMatch, photoImages, regHit, rerank, strengthOf } from './vision.js?v=33';
-import { loadAirports } from './airports.js?v=33';
-import { geekLines } from './facts.js?v=33';
-import { airframeFacts, cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchAvio, fetchNearby, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=33';
-import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=33';
-import { account, fetchLeague, forgotPassword, getProfile, resetEmail, resetPassword, setCallsign, signIn, signOut, sync, syncState } from './sync.js?v=33';
-import { computeGame, gains } from './game.js?v=33';
-import { cameraOn, currentZoom, grabFrame, holdCamera, openCamera, project, setZoom, stopCamera } from './camera.js?v=33';
-import { careerHtml, hangarHtml, hudHtml, leagueHtml, missionsHtml, rewardHtml, sortiesHtml } from './ui.js?v=33';
+import { boardRank, cameraDirection, diff, dist, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=34';
+import { readExif } from './exif.js?v=34';
+import { localScores, noneMatch, photoImages, regHit, rerank, strengthOf } from './vision.js?v=34';
+import { loadAirports } from './airports.js?v=34';
+import { geekLines } from './facts.js?v=34';
+import { airframeFacts, cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchAvio, fetchNearby, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=34';
+import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=34';
+import { account, fetchLeague, forgotPassword, getProfile, resetEmail, resetPassword, setCallsign, signIn, signOut, sync, syncState } from './sync.js?v=34';
+import { computeGame, gains } from './game.js?v=34';
+import { cameraOn, currentZoom, grabFrame, holdCamera, openCamera, project, setZoom, stopCamera } from './camera.js?v=34';
+import { careerHtml, hangarHtml, hudHtml, leagueHtml, missionsHtml, rewardHtml, sortiesHtml } from './ui.js?v=34';
 
 {
 const $ = (id) => document.getElementById(id);
@@ -800,14 +800,24 @@ async function renderLog() {
       `<span class="sub">${esc(when)}${s.verified === false ? ' · <b class="noxp">no XP</b>' : ''}${s.notes ? ` · ${esc(s.notes)}` : ''}</span></span></button></li>`;
   }).join('');
 }
-// Tap a log entry: its Geek corner, with Delete (asks again) and Close.
+// Tap a log entry: its Geek corner, with Delete (asks again) and Close. Its photo shows big; tap it for full screen.
+let sheetUrl = null;
+$('sheet-text').addEventListener('click', (e) => {
+  if (!e.target.classList.contains('sheet-photo')) return;
+  $('photo-full-img').src = e.target.src;
+  $('photo-full').hidden = false;
+});
+$('photo-full').addEventListener('click', () => { $('photo-full').hidden = true; $('photo-full-img').removeAttribute('src'); });
 $('log').addEventListener('click', async (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   const id = Number(b.dataset.id);
   const rec = (await allSightings().catch(() => [])).find((x) => x.id === id);
   const lines = rec ? geekFor(rec) : [];
-  $('sheet-text').innerHTML = `<b class="sheet-reg">${esc(b.dataset.reg)}</b>` +
+  if (sheetUrl) URL.revokeObjectURL(sheetUrl);
+  sheetUrl = rec?.photo ? URL.createObjectURL(rec.photo) : null;
+  $('sheet-text').innerHTML = (sheetUrl ? `<img class="sheet-photo" src="${sheetUrl}" alt="Your photo of ${esc(b.dataset.reg)}">` : '') +
+    `<b class="sheet-reg">${esc(b.dataset.reg)}</b>` +
     (rec ? `<span class="small">${esc([rec.desc ?? rec.type, rec.operator, rec.call].filter(Boolean).join(' · '))}</span>` : '') +
     geekHtml(lines, true, rec?.reg ?? b.dataset.reg);
   fillAirframe($('sheet-text'), rec ?? { reg: b.dataset.reg });
