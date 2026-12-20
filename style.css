@@ -292,3 +292,7 @@ button.linkish{background:none;color:var(--sky);min-height:36px;padding:4px 0;fo
 .hud-rank{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .row>input{flex:2 1 150px;min-width:0}
 .row>input+button{flex:0 0 auto;min-width:96px}
+.sheet-box{max-height:calc(100dvh - 32px - env(safe-area-inset-bottom) - env(safe-area-inset-top));overflow:auto}
+.sheet-text{display:flex;flex-direction:column;gap:4px}
+.sheet-reg{font:800 30px/1 'Barlow Condensed',sans-serif}
+.reward-card .geek{width:100%;text-align:left;margin:4px 0}
