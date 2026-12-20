@@ -1,6 +1,6 @@
 // Game screens: rank insignia, the HUD, missions/career, league table, hangar stats and the catch reward card.
 // Render functions return HTML strings; everything that came from a user or a feed goes through esc().
-import { RANKS, TIER_NAMES } from './game.js?v=36';
+import { RANKS, TIER_NAMES } from './game.js?v=37';
 import { DEX_AIRLINES, DEX_TYPES } from './dex.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);

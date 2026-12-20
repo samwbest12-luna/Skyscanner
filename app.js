@@ -1,15 +1,15 @@
-import { boardRank, cameraDirection, diff, dist, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=36';
-import { readExif } from './exif.js?v=36';
-import { localScores, noneMatch, photoImages, regHit, rerank, strengthOf } from './vision.js?v=36';
-import { loadAirports } from './airports.js?v=36';
-import { geekLines } from './facts.js?v=36';
-import { airframeFacts, cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchAvio, fetchNearby, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=36';
-import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=36';
-import { account, fetchLeague, forgotPassword, getProfile, resetEmail, resetPassword, setCallsign, signIn, signOut, sync, syncState } from './sync.js?v=36';
-import { computeGame, gains } from './game.js?v=36';
-import { cameraOn, currentZoom, grabFrame, holdCamera, openCamera, project, setZoom, stopCamera } from './camera.js?v=36';
-import { dexDetailHtml, dexGridHtml, dexHeaderHtml } from './dexui.js?v=36';
-import { careerHtml, hangarHtml, hudHtml, leagueHtml, missionsHtml, rewardHtml, sortiesHtml } from './ui.js?v=36';
+import { boardRank, cameraDirection, diff, dist, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=37';
+import { readExif } from './exif.js?v=37';
+import { localScores, noneMatch, photoImages, regHit, rerank, strengthOf } from './vision.js?v=37';
+import { loadAirports } from './airports.js?v=37';
+import { geekLines } from './facts.js?v=37';
+import { airframeFacts, cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchAvio, fetchNearby, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=37';
+import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=37';
+import { account, fetchLeague, forgotPassword, getProfile, resetEmail, resetPassword, setCallsign, signIn, signOut, sync, syncState } from './sync.js?v=37';
+import { computeGame, gains } from './game.js?v=37';
+import { cameraOn, currentZoom, grabFrame, holdCamera, openCamera, project, setZoom, stopCamera } from './camera.js?v=37';
+import { dexDetailHtml, dexGridHtml, dexHeaderHtml } from './dexui.js?v=37';
+import { careerHtml, hangarHtml, hudHtml, leagueHtml, missionsHtml, rewardHtml, sortiesHtml } from './ui.js?v=37';
 
 {
 const $ = (id) => document.getElementById(id);
@@ -1168,7 +1168,9 @@ async function startLock(blob, snap) {
   $('l-img').src = URL.createObjectURL(blob);
   $('l-scan').hidden = false;
   $('l-steps').innerHTML = ''; $('l-top').innerHTML = ''; $('l-others').innerHTML = ''; $('l-others-h').hidden = true; $('l-claim').hidden = true; $('l-why').hidden = true; $('l-log').hidden = true;
-  const imgsP = photoImages(blob).catch(() => null);
+  shot.imgsP = photoImages(blob).catch(() => null);
+  $('l-crop').hidden = true; $('l-crop-msg').hidden = true; $('l-recheck').hidden = true;
+  showLockCrop(shot);
 
   // 1. Radar: what was where you aimed when you pressed the button.
   if (!snap.obs) step('⚠️', 'No GPS fix when you took it, so the radar can\'t help. Type the reg if you can read it.', 'warn');
@@ -1209,10 +1211,21 @@ async function startLock(blob, snap) {
   }
 
   // 3. Photo AI: livery, type, maybe the registration itself.
-  const updV = step('🧠', 'Photo AI: reading the livery and type…');
-  const imgs = await imgsP;
-  if (!imgs) { shot.visionErr = 'couldn\'t read the picture'; shot.visionDone = true; updV('Photo AI: couldn\'t read the picture', 'warn'); return finishLock(shot); }
-  const gc = shot.cands.map((c, i) => {
+  await runVision(shot);
+  shot.visionDone = true;
+  finishLock(shot);
+}
+// The photo AI step. Again later (recheck = true) when you move the crop box after it has run.
+async function runVision(shot, recheck = false) {
+  const live = () => st.shot === shot;
+  const snap = shot.snap;
+  const updV = step('🧠', recheck ? 'Photo AI: looking again at your crop…' : 'Photo AI: reading the livery and type…');
+  const imgs = await shot.imgsP;
+  if (!imgs) { shot.visionErr = 'couldn\'t read the picture'; updV('Photo AI: couldn\'t read the picture', 'warn'); return; }
+  shot.visionRunning = true;
+  const gen = shot.vgen = (shot.vgen ?? 0) + 1; // a later re-check renumbers the candidates: drop stale answers
+  const current = () => live() && shot.vgen === gen;
+  const gc = shot.cands.filter((c) => c.kind !== 'reg').map((c, i) => {
     c.vid = `c${i}`;
     const where = c.kind === 'board' ? (c.flight.dir === 'arr' ? 'arriving (landing)' : 'departing (taking off)') : c.ac.ground ? 'on the ground' : c.c?.altFt != null ? `about ${n0(Math.round(c.c.altFt / 500) * 500)} ft, ${(c.d / 1000).toFixed(0)} km away` : '';
     return { id: c.vid, airline: c.ac.op ?? '', model: c.ac.desc ?? c.ac.type ?? '', reg: c.ac.reg ?? '', flight: c.ac.call ?? c.flight?.number ?? '', where };
@@ -1236,21 +1249,56 @@ async function startLock(blob, snap) {
   };
   try {
     const v = await fetchVision(imgs.images, gc, 'quick');
-    if (!live()) return;
+    if (!current()) return;
     useV(v);
     // Unsure and no reg: the slower, sharper model has a go in the background and replaces the answer if surer.
     if ((v.typeConfidence ?? 0) < 0.6 && !v.registration && gc.length) {
       const more = step('🔍', 'Taking a closer look with a sharper model…');
       fetchVision(imgs.images, gc, 'best').then((v2) => {
-        if (!live()) return;
+        if (!current()) return;
         if (Math.max(v2.typeConfidence, v2.airlineConfidence) >= Math.max(v.typeConfidence, v.airlineConfidence)) { useV(v2); more('Closer look done', 'ok'); }
         else more('Closer look: no clearer', '');
       }).catch(() => more('Closer look: model busy', ''));
     }
-  } catch (e) { shot.visionErr = e.message; updV(`Photo AI unavailable: ${esc(e.message)}`, 'warn'); }
-  shot.visionDone = true;
-  finishLock(shot);
+  } catch (e) { if (!recheck) shot.visionErr = e.message; updV(`Photo AI unavailable: ${esc(e.message)}`, 'warn'); }
+  finally { shot.visionRunning = false; }
+  if (shot.cropMoved && live()) { shot.cropMoved = false; $('l-recheck').hidden = false; }
 }
+// The crop the photo AI zooms in on, drawn as a green box like on the Photo tab. Tap the plane to move it.
+async function showLockCrop(shot) {
+  const imgs = await shot.imgsP, box = $('l-crop'), note = $('l-crop-msg');
+  if (st.shot !== shot || !imgs) return;
+  note.hidden = false;
+  if (!imgs.box) {
+    box.hidden = true;
+    note.textContent = 'No plane found against plain sky, so the photo AI gets the whole frame. Tap the plane to zoom it in.';
+    return;
+  }
+  Object.assign(box.style, { left: `${(100 * imgs.box.x) / imgs.W}%`, top: `${(100 * imgs.box.y) / imgs.H}%`, width: `${(100 * imgs.box.w) / imgs.W}%`, height: `${(100 * imgs.box.h) / imgs.H}%` });
+  box.hidden = false;
+  note.textContent = imgs.manual ? 'Using your crop.' : 'Green box = what the photo AI zooms in on. Wrong spot? Tap the plane.';
+}
+$('l-img').addEventListener('click', async (e) => {
+  const shot = st.shot;
+  const imgs = await shot?.imgsP;
+  if (!imgs) return;
+  const r = e.currentTarget.getBoundingClientRect();
+  const fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
+  const side = imgs.box?.w ?? Math.round(Math.min(imgs.W, imgs.H) / 3);
+  shot.imgsP = photoImages(shot.blob, { x: fx * imgs.W - side / 2, y: fy * imgs.H - side / 2, w: side }).catch(() => null);
+  await showLockCrop(shot);
+  // Not asked yet: the first check will use this crop. Asking now: offer a re-check when it's back. Done: offer now.
+  if (shot.visionRunning) shot.cropMoved = true;
+  else if (shot.v || shot.visionDone) $('l-recheck').hidden = false;
+});
+$('l-recheck').addEventListener('click', async () => {
+  const shot = st.shot;
+  if (!shot) return;
+  $('l-recheck').hidden = true;
+  $('l-scan').hidden = false;
+  await runVision(shot, true);
+  if (st.shot === shot) { shot.visionDone = true; finishLock(shot); }
+});
 function finishLock(shot) {
   if (st.shot !== shot) return;
   $('l-scan').hidden = true;
@@ -1462,7 +1510,7 @@ function confetti(box) {
 
 // ---------- Hangardex ----------
 let dxMode = 'types', dxFilter = 'all', dxMedia, dxUrls = [], dxSights = new Map();
-const dexMedia = () => (dxMedia ??= fetch('dex-media.json?v=36').then((r) => (r.ok ? r.json() : null)).catch(() => null));
+const dexMedia = () => (dxMedia ??= fetch('dex-media.json?v=37').then((r) => (r.ok ? r.json() : null)).catch(() => null));
 // Your photos of a dex entry, newest first, as object URLs (revoked on the next draw).
 function dexShots(mode, id) {
   const rec = (mode === 'airlines' ? game?.dex.airlines : game?.dex.types)?.get(id);
