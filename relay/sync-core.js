@@ -4,6 +4,9 @@ import { computeGame } from '../game.js';
 import { lookupAirframe, REG_RX } from './airframe.js';
 
 const DAILY_LOOKUPS = 150; // new airframe look-ups a day, well inside Gemini's free grounded-search allowance
+// Tavily's free plan is 1,000 searches a calendar month (UTC). Jon's account has a card on it, so this is a HARD stop
+// well below that: beyond it we never call Tavily, so pay-as-you-go can't be reached from this app.
+const TAVILY_MONTHLY = 800;
 const APP_ORIGIN = 'https://sky-delta-gold.vercel.app';
 const VERCEL = /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.vercel\.app$/i; // preview deploys too
 const SESSION_COOKIE = '__Secure-neon-auth.session_token';
@@ -66,6 +69,9 @@ export function core({ sql, authUrl, fetch, env = {} }) {
         user_id text primary key,
         callsign text,
         created_at timestamptz not null default now())`;
+      await sql`create table if not exists api_usage (
+        k text primary key,
+        n int not null default 0)`;
       await sql`create unique index if not exists profiles_callsign on profiles (lower(callsign))`;
       // Web-sourced airframe facts (Geek corner), one row per registration, shared by everyone.
       await sql`create table if not exists airframe_facts (
@@ -168,8 +174,19 @@ export function core({ sql, authUrl, fetch, env = {} }) {
         if (n >= DAILY_LOOKUPS) return json({ reg, facts: [], error: 'Daily lookup limit reached, try tomorrow.' }, 429);
       }
       if (!env.GEMINI_API_KEY) return json({ reg, facts: [], error: 'No Gemini key on the server.' }, 503);
+      let lookEnv = env;
+      if (env.TAVILY_API_KEY) {
+        // No database = no way to count searches = no Tavily.
+        if (!sql) lookEnv = { ...env, TAVILY_API_KEY: '' };
+        else {
+          const k = 'tavily:' + new Date().toISOString().slice(0, 7);
+          const [{ n }] = await sql`insert into api_usage (k, n) values (${k}, 1)
+            on conflict (k) do update set n = api_usage.n + 1 returning n`;
+          if (n > TAVILY_MONTHLY) return json({ reg, facts: [], error: 'Monthly free search allowance used up, back next month.' }, 429);
+        }
+      }
       try {
-        const out = await lookupAirframe(reg, { type: url.searchParams.get('type'), operator: url.searchParams.get('op') }, env, fetch);
+        const out = await lookupAirframe(reg, { type: url.searchParams.get('type'), operator: url.searchParams.get('op') }, lookEnv, fetch);
         const data = { facts: out.facts, model: out.model, at: new Date().toISOString() };
         if (sql) await sql`insert into airframe_facts (reg, data) values (${reg}, ${JSON.stringify(data)}::jsonb)
           on conflict (reg) do update set data = excluded.data, created_at = now()`;

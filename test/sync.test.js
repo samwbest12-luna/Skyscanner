@@ -211,3 +211,21 @@ test('airframe facts route: looks up once, then serves the cache', { skip: !PGli
   assert.equal(b.body.facts.length, 1);
   assert.equal(calls, 1, 'one Gemini call per registration');
 });
+
+test('airframe facts route: hard monthly cap on Tavily searches', { skip: !PGlite && 'pglite not installed' }, async () => {
+  const db = new PGlite();
+  const sql = async (strings, ...vals) => (await db.query(strings.reduce((a, s, i) => a + `$${i}` + s), vals)).rows;
+  let tavily = 0;
+  const fetch = async (url) => {
+    if (url.includes('tavily')) { tavily++; return new Response(JSON.stringify({ results: [] }), { status: 200 }); }
+    return new Response('{}', { status: 404 });
+  };
+  const handle = core({ sql, authUrl: 'https://auth.test', fetch, env: { GEMINI_API_KEY: 'k', TAVILY_API_KEY: 't' } });
+  const get = async (q) => { const r = await handle(new Request(`https://sky.vercel.app/api/sync?route=airframe&${q}`, { headers: { Origin: APP } })); return { status: r.status, body: await r.json() }; };
+  await get('reg=G-EUPT');
+  assert.equal(tavily, 1);
+  await sql`update api_usage set n = 800`;
+  const r = await get('reg=G-EUPA&fresh=1');
+  assert.equal(r.status, 429);
+  assert.equal(tavily, 1, 'no Tavily call past the cap');
+});
