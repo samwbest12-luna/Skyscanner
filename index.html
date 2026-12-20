@@ -19,7 +19,7 @@ if (location.hostname.endsWith('github.io')) location.replace('https://sky-delta
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=36">
+<link rel="stylesheet" href="style.css?v=37">
 </head>
 <body>
 <header class="hud">
@@ -64,7 +64,9 @@ if (location.hostname.endsWith('github.io')) location.replace('https://sky-delta
   </section>
 
   <section id="view-lock" class="view" hidden>
-    <div class="lock-photo"><img id="l-img" alt="Your shot"><div id="l-scan" class="scan"></div></div>
+    <div class="lock-photo"><span><img id="l-img" alt="Your shot: tap the plane to zoom the photo AI in on it"><div id="l-crop" class="cropbox" hidden></div></span><div id="l-scan" class="scan"></div></div>
+    <p class="small" id="l-crop-msg" hidden></p>
+    <button type="button" id="l-recheck" class="ghost" hidden>Check the photo again with this crop</button>
     <ul id="l-steps" class="steps"></ul>
     <div id="l-top"></div>
     <button id="l-claim" class="big claim" hidden>Claim catch</button>
@@ -268,6 +270,6 @@ if (location.hostname.endsWith('github.io')) location.replace('https://sky-delta
   </div>
 </div>
 
-<script type="module" src="app.js?v=36"></script>
+<script type="module" src="app.js?v=37"></script>
 </body>
 </html>
