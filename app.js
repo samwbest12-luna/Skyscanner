@@ -1,14 +1,14 @@
-import { boardRank, cameraDirection, diff, dist, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=27';
-import { readExif } from './exif.js?v=27';
-import { localScores, noneMatch, photoImages, regHit, rerank, strengthOf } from './vision.js?v=27';
-import { loadAirports } from './airports.js?v=27';
-import { geekLines } from './facts.js?v=27';
-import { cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchAvio, fetchNearby, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=27';
-import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=27';
-import { account, fetchLeague, forgotPassword, getProfile, resetEmail, resetPassword, setCallsign, signIn, signOut, sync, syncState } from './sync.js?v=27';
-import { computeGame, gains } from './game.js?v=27';
-import { cameraOn, currentZoom, grabFrame, holdCamera, openCamera, project, setZoom, stopCamera } from './camera.js?v=27';
-import { careerHtml, hangarHtml, hudHtml, leagueHtml, missionsHtml, rewardHtml, sortiesHtml } from './ui.js?v=27';
+import { boardRank, cameraDirection, diff, dist, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=28';
+import { readExif } from './exif.js?v=28';
+import { localScores, noneMatch, photoImages, regHit, rerank, strengthOf } from './vision.js?v=28';
+import { loadAirports } from './airports.js?v=28';
+import { geekLines } from './facts.js?v=28';
+import { cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchAvio, fetchNearby, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=28';
+import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=28';
+import { account, fetchLeague, forgotPassword, getProfile, resetEmail, resetPassword, setCallsign, signIn, signOut, sync, syncState } from './sync.js?v=28';
+import { computeGame, gains } from './game.js?v=28';
+import { cameraOn, currentZoom, grabFrame, holdCamera, openCamera, project, setZoom, stopCamera } from './camera.js?v=28';
+import { careerHtml, hangarHtml, hudHtml, leagueHtml, missionsHtml, rewardHtml, sortiesHtml } from './ui.js?v=28';
 
 {
 const $ = (id) => document.getElementById(id);
@@ -806,9 +806,11 @@ $('log').addEventListener('click', (e) => {
   if (!b) return;
   $('sheet-text').textContent = `Delete this sighting of ${b.dataset.reg}?`;
   $('sheet').hidden = false;
-  $('sheet-yes').onclick = async () => { $('sheet').hidden = true; await deleteSighting(Number(b.dataset.id)); renderLog(); };
+  $('sheet-yes').onclick = async () => { $('sheet').hidden = true; await deleteSighting(Number(b.dataset.id)); renderLog(); refreshGame(); };
 });
 $('sheet-no').addEventListener('click', () => { $('sheet').hidden = true; });
+// Tap outside the box to back out too, so the sheet can never trap you.
+$('sheet').addEventListener('click', (e) => { if (e.target === $('sheet')) $('sheet').hidden = true; });
 addEventListener('log-refreshed', () => { if (!$('view-log').hidden) renderLog(); });
 
 // ---------- cloud log account ----------
