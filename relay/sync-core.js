@@ -126,7 +126,7 @@ export function core({ sql, authUrl, fetch, env = {} }) {
       out.push({
         userId, callsign: p.callsign || defaultCallsign(userId), xp: g.xp, weekXp: g.weekXp,
         rank: { i: g.rank.i, name: g.rank.name, short: g.rank.short }, catches: g.catches, airframes: g.stats.airframes,
-        types: g.stats.types, countries: g.stats.countries, medals: g.medals, streak: g.streak.current,
+        types: g.stats.types, countries: g.stats.countries, dexTypes: g.stats.dexTypes, dexAirlines: g.stats.dexAirlines, medals: g.medals, streak: g.streak.current,
       });
     }
     league = { at: Date.now(), rows: out };

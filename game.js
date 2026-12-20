@@ -5,16 +5,20 @@
 // Days, streaks, sorties and weeks use UTC days (= UK time in winter, Tenerife all year), so everyone's
 // league week starts and ends at the same moment.
 import { codeFor, regCountry } from './facts.js';
+import { DEX_AIRLINES, DEX_MILESTONES, DEX_SETS, DEX_TYPES, dexAirline, dexType } from './dex.js';
 
 // ---------- ranks ----------
 // RAF Air Cadets up through the commissioned ranks. min = total XP needed.
 export const RANKS = [
-  ['Cadet', 'Cdt', 0], ['Leading Cadet', 'LCdt', 60], ['Cadet Corporal', 'CCpl', 150], ['Cadet Sergeant', 'CSgt', 300],
-  ['Cadet Flight Sergeant', 'CFS', 500], ['Cadet Warrant Officer', 'CWO', 800], ['Pilot Officer', 'Plt Off', 1200],
-  ['Flying Officer', 'Fg Off', 1800], ['Flight Lieutenant', 'Flt Lt', 2600], ['Squadron Leader', 'Sqn Ldr', 3600],
-  ['Wing Commander', 'Wg Cdr', 5000], ['Group Captain', 'Gp Capt', 7000], ['Air Commodore', 'Air Cdre', 9500],
-  ['Air Vice-Marshal', 'AVM', 13000], ['Air Marshal', 'Air Mshl', 18000], ['Air Chief Marshal', 'ACM', 25000],
-  ['Marshal of the Royal Air Force', 'MRAF', 35000],
+  // Tuned 2026-12-20 for the Hangardex: a spotter doing 2 sessions of ~8 catches a week reaches Leading Cadet in
+  // their first session, Pilot Officer in ~2 months, Squadron Leader in ~6 months, Group Captain in a year and
+  // Marshal of the RAF in ~5 years (simulated with computeGame on a UK airport traffic mix).
+  ['Cadet', 'Cdt', 0], ['Leading Cadet', 'LCdt', 500], ['Cadet Corporal', 'CCpl', 2500], ['Cadet Sergeant', 'CSgt', 4500],
+  ['Cadet Flight Sergeant', 'CFS', 7500], ['Cadet Warrant Officer', 'CWO', 10000], ['Pilot Officer', 'Plt Off', 14000],
+  ['Flying Officer', 'Fg Off', 19000], ['Flight Lieutenant', 'Flt Lt', 27000], ['Squadron Leader', 'Sqn Ldr', 33000],
+  ['Wing Commander', 'Wg Cdr', 45000], ['Group Captain', 'Gp Capt', 55000], ['Air Commodore', 'Air Cdre', 73000],
+  ['Air Vice-Marshal', 'AVM', 92000], ['Air Marshal', 'Air Mshl', 120000], ['Air Chief Marshal', 'ACM', 150000],
+  ['Marshal of the Royal Air Force', 'MRAF', 175000],
 ].map(([name, short, min], i) => ({ i, name, short, min }));
 
 export function rankFor(xp) {
@@ -135,8 +139,7 @@ export const MISSIONS = [
   { id: 'busyday', cat: 'Basic training', icon: '🔥', name: 'Busy Day', desc: (n) => `${n} different airframes in one day`, tiers: [[3, 40], [10, 120], [25, 300]], value: (A) => A.bestDay },
   // Collection
   { id: 'airframes', cat: 'Collection', icon: '🧾', name: 'Airframe Collector', desc: (n) => `Catch ${n} different airframes`, tiers: [[10, 50], [50, 150], [100, 300], [250, 600], [500, 1200], [1000, 2500]], value: (A) => A.regs.size },
-  { id: 'types', cat: 'Collection', icon: '📚', name: 'Type Rating', desc: (n) => `Catch ${n} different aircraft types`, tiers: [[5, 50], [10, 100], [25, 250], [50, 600]], value: (A) => A.types.size },
-  { id: 'airlines', cat: 'Collection', icon: '🏷️', name: 'Airline Alliance', desc: (n) => `Catch planes from ${n} different operators`, tiers: [[5, 50], [15, 150], [40, 400], [75, 800]], value: (A) => A.ops.size },
+  // (Type Rating and Airline Alliance retired 2026-12-20: the Hangardex does their job.)
   { id: 'countries', cat: 'Collection', icon: '🌍', name: 'Passport Stamps', desc: (n) => `Catch planes registered in ${n} countries`, tiers: [[3, 50], [10, 150], [30, 500], [50, 1000]], value: (A) => A.countries.size },
   { id: 'fleet', cat: 'Collection', icon: '🛩️', name: 'Fleet Spotter', desc: (n) => `${n} airframes from one airline`, tiers: [[10, 50], [25, 150], [50, 400]], value: (A) => A.bestFleet },
   { id: 'alphabet', cat: 'Collection', icon: '🔤', name: 'Phonetic Alphabet', desc: (n) => `Regs ending in ${n} different letters`, tiers: [[10, 50], [20, 150], [26, 500]], value: (A) => A.lastLetters.size },
@@ -235,6 +238,7 @@ export function computeGame(catches, { now = Date.now() } = {}) {
     bestStreak: 0, weekends: 0, bestRush: 0, friends: 0, sortiesDone: 0, spots: [], abroad: 0,
     countryCount: new Map(),
   };
+  const D = { types: new Map(), airlines: new Map(), done: new Set() };
   const regDays = new Map(), dayRegs = new Map(), weekendDays = new Map(), sortieState = new Map();
   const per = new Map(), events = [];
   const missionDone = new Map(MISSIONS.map((m) => [m.id, 0]));
@@ -281,7 +285,35 @@ export function computeGame(catches, { now = Date.now() } = {}) {
       if (mult > 1) { const extra = Math.round(raw * (mult - 1)); lines.push({ label: `Streak ×${mult.toFixed(1)} (${streak} days)`, xp: extra }); raw += extra; }
       xp = raw;
     }
-    per.set(c.uid ?? `${reg}@${c.seenAt}`, { xp, lines, rarity: k.rarity, why: k.why, code: k.code, maker: k.maker, country, streak, ...f, again });
+    // Hangardex: first catch of a listed type / airline
+    const dt = dexType(k.code), da = dexAirline(c);
+    const dexNew = [];
+    for (const [kind, e, book] of [['type', dt, D.types], ['airline', da, D.airlines]]) {
+      if (!e) continue;
+      let rec = book.get(e.id);
+      if (!rec) {
+        rec = { first: c.t, uids: [] }; book.set(e.id, rec); dexNew.push({ kind, e });
+        events.push({ at: c.t, xp: e.tier.xp, kind: 'dex', id: `${kind}:${e.id}`, label: `Hangardex: ${e.name} (${e.tier.name})` });
+      }
+      rec.uids.push(c.uid ?? `${reg}@${c.seenAt}`);
+    }
+    if (dexNew.length) {
+      for (const [key, book, list] of [['types', D.types, DEX_TYPES], ['airlines', D.airlines, DEX_AIRLINES]]) {
+        DEX_MILESTONES.forEach(([share, mx], i) => {
+          const id = `${key}:${i}`;
+          if (!D.done.has(id) && book.size >= Math.ceil(share * list.length)) {
+            D.done.add(id); events.push({ at: c.t, xp: mx, kind: 'dexm', id, label: `Hangardex ${key === 'types' ? 'Types' : 'Airlines'} ${Math.round(share * 100)}%` });
+          }
+        });
+      }
+      for (const set of DEX_SETS) {
+        if (D.done.has(set.id)) continue;
+        if ((set.ids ?? []).every((x) => D.types.has(x)) && (set.air ?? []).every((x) => D.airlines.has(x))) {
+          D.done.add(set.id); events.push({ at: c.t, xp: set.xp, kind: 'dexset', id: set.id, label: `Set complete: ${set.name}` });
+        }
+      }
+    }
+    per.set(c.uid ?? `${reg}@${c.seenAt}`, { xp, lines, dexNew, dexType: dt?.id ?? null, dexAirline: da?.id ?? null, rarity: k.rarity, why: k.why, code: k.code, maker: k.maker, country, streak, ...f, again });
     if (xp) events.push({ at: c.t, xp, kind: 'catch' });
 
     // tallies
@@ -375,11 +407,13 @@ export function computeGame(catches, { now = Date.now() } = {}) {
     sorties: { day: today, list: todaySorties, resetsAt: (dnNow + 1) * 86400000 },
     streak: { current, best: A.bestStreak, caughtToday: lastDay === dnNow },
     stats: {
+      dexTypes: D.types.size, dexAirlines: D.airlines.size,
       airframes: A.regs.size, types: A.types.size, airlines: A.ops.size, countries: A.countries.size,
       typeList: [...A.types], countryList: [...A.countries], makerCounts: Object.fromEntries([...A.byMaker].map(([m, s]) => [m, s.size])),
     },
     weekXp: events.filter((e) => e.at >= ws).reduce((s, e) => s + e.xp, 0),
     medals: missions.reduce((s, m) => s + m.done, 0),
+    dex: { types: D.types, airlines: D.airlines, done: D.done },
   };
 }
 
