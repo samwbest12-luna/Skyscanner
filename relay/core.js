@@ -14,7 +14,7 @@
 import { heatmapUrl, historyAt } from './history.js';
 import { MODELS, checkPhoto } from './vision.js';
 
-export const VERSION = '12';
+export const VERSION = '13';
 const ALLOWED_ORIGINS = ['https://sky-delta-gold.vercel.app'];
 // This project's own preview deploys (sky-git-<branch>-<team>.vercel.app) may use /vision too.
 const PREVIEW = /^https:\/\/sky-[a-z0-9-]+\.vercel\.app$/;

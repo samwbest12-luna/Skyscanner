@@ -296,3 +296,7 @@ button.linkish{background:none;color:var(--sky);min-height:36px;padding:4px 0;fo
 .sheet-text{display:flex;flex-direction:column;gap:4px}
 .sheet-reg{font:800 30px/1 'Barlow Condensed',sans-serif}
 .reward-card .geek{width:100%;text-align:left;margin:4px 0}
+.af{border-left:3px solid var(--accent);padding:2px 0 2px 10px;margin:8px 0 6px;display:flex;flex-direction:column;gap:4px;font-size:14px}
+.af ul{margin:2px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:4px}
+.af-src{font-size:11px;white-space:normal}.af-src a{color:var(--sky)}
+.af-wait{animation:pulse 1.6s infinite}

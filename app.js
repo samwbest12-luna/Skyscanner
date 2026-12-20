@@ -1,14 +1,14 @@
-import { boardRank, cameraDirection, diff, dist, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=30';
-import { readExif } from './exif.js?v=30';
-import { localScores, noneMatch, photoImages, regHit, rerank, strengthOf } from './vision.js?v=30';
-import { loadAirports } from './airports.js?v=30';
-import { geekLines } from './facts.js?v=30';
-import { cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchAvio, fetchNearby, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=30';
-import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=30';
-import { account, fetchLeague, forgotPassword, getProfile, resetEmail, resetPassword, setCallsign, signIn, signOut, sync, syncState } from './sync.js?v=30';
-import { computeGame, gains } from './game.js?v=30';
-import { cameraOn, currentZoom, grabFrame, holdCamera, openCamera, project, setZoom, stopCamera } from './camera.js?v=30';
-import { careerHtml, hangarHtml, hudHtml, leagueHtml, missionsHtml, rewardHtml, sortiesHtml } from './ui.js?v=30';
+import { boardRank, cameraDirection, diff, dist, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=31';
+import { readExif } from './exif.js?v=31';
+import { localScores, noneMatch, photoImages, regHit, rerank, strengthOf } from './vision.js?v=31';
+import { loadAirports } from './airports.js?v=31';
+import { geekLines } from './facts.js?v=31';
+import { airframeFacts, cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchAvio, fetchNearby, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=31';
+import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=31';
+import { account, fetchLeague, forgotPassword, getProfile, resetEmail, resetPassword, setCallsign, signIn, signOut, sync, syncState } from './sync.js?v=31';
+import { computeGame, gains } from './game.js?v=31';
+import { cameraOn, currentZoom, grabFrame, holdCamera, openCamera, project, setZoom, stopCamera } from './camera.js?v=31';
+import { careerHtml, hangarHtml, hudHtml, leagueHtml, missionsHtml, rewardHtml, sortiesHtml } from './ui.js?v=31';
 
 {
 const $ = (id) => document.getElementById(id);
@@ -809,7 +809,8 @@ $('log').addEventListener('click', async (e) => {
   const lines = rec ? geekFor(rec) : [];
   $('sheet-text').innerHTML = `<b class="sheet-reg">${esc(b.dataset.reg)}</b>` +
     (rec ? `<span class="small">${esc([rec.desc ?? rec.type, rec.operator, rec.call].filter(Boolean).join(' · '))}</span>` : '') +
-    (lines.length ? geekHtml(lines, true) : '<span class="small">No extra facts for this one.</span>');
+    geekHtml(lines, true, rec?.reg ?? b.dataset.reg);
+  fillAirframe($('sheet-text'), rec ?? { reg: b.dataset.reg });
   $('sheet-no').textContent = 'Close';
   $('sheet-yes').textContent = 'Delete';
   $('sheet').hidden = false;
@@ -1400,14 +1401,32 @@ function geekFor(r) {
   return geekLines({ reg: r.reg, code: r.type, model: r.desc, ac: { hex: r.hex, gs: r.gs, rate: r.rate, src: r.src }, flight: r.flight ?? null,
     alt: r.altFt ?? null, distM: r.distKm != null ? r.distKm * 1000 : null });
 }
-const geekHtml = (lines, open = false) => (lines.length ? `<details class="geek"${open ? ' open' : ''}><summary>🤓 Geek corner</summary><ul>${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul></details>` : '');
+const geekHtml = (lines, open = false, reg = null) => (lines.length || reg ? `<details class="geek"${open ? ' open' : ''}><summary>🤓 Geek corner</summary>` +
+  (reg ? `<div class="af" data-reg="${esc(reg)}"><b>✈️ This airframe</b><p class="small af-wait">Searching the web for ${esc(reg)}…</p></div>` : '') +
+  `<ul>${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul></details>` : '');
+// Fill the "This airframe" box: facts Gemini found on the web, each with its sources. Never blocks anything else.
+const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return 'source'; } };
+async function fillAirframe(root, rec) {
+  const box = root?.querySelector('.af');
+  if (!box) return;
+  try {
+    const out = await airframeFacts(rec.reg, { type: rec.desc ?? rec.type, op: rec.operator });
+    if (!box.isConnected) return;
+    box.innerHTML = '<b>✈️ This airframe</b>' + (out.facts?.length
+      ? `<ul>${out.facts.map((f) => `<li>${esc(f.text)} <span class="af-src">${f.sources.map((s) => `<a href="${esc(s.uri)}" target="_blank" rel="noopener">${esc(s.title || host(s.uri))}</a>`).join(' · ')}</span></li>`).join('')}</ul><p class="small">Found by a Google search via Gemini. Usually right, not gospel.</p>`
+      : '<p class="small">Nothing on the web about this one yet.</p>');
+  } catch (e) {
+    if (box.isConnected) box.innerHTML = `<b>✈️ This airframe</b><p class="small">Couldn't look it up: ${esc(e.message)}</p>`;
+  }
+}
 let rewardUrl = null;
 function showReward({ rec, per, gain, after }) {
   if (rewardUrl) URL.revokeObjectURL(rewardUrl);
   rewardUrl = rec.photo ? URL.createObjectURL(rec.photo) : null;
   const box = $('reward');
   box.innerHTML = rewardHtml({ rec, per, gain, after, photoUrl: rewardUrl });
-  box.querySelector('#reward-ok')?.insertAdjacentHTML('beforebegin', geekHtml(geekFor(rec)));
+  box.querySelector('#reward-ok')?.insertAdjacentHTML('beforebegin', geekHtml(geekFor(rec), false, rec.reg));
+  fillAirframe(box, rec);
   box.hidden = false;
   const big = gain.rankUp || ['epic', 'legendary'].includes(per?.rarity?.key);
   fanfare(big);

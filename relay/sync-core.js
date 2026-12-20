@@ -1,6 +1,9 @@
 // Logic behind api/sync.js, kept free of Vercel and the Neon driver so it can be unit tested.
 // deps: { sql: tagged-template Postgres query fn (Neon serverless), authUrl: Neon Auth base URL, fetch }
 import { computeGame } from '../game.js';
+import { lookupAirframe, REG_RX } from './airframe.js';
+
+const DAILY_LOOKUPS = 150; // new airframe look-ups a day, well inside Gemini's free grounded-search allowance
 const APP_ORIGIN = 'https://sky-delta-gold.vercel.app';
 const VERCEL = /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.vercel\.app$/i; // preview deploys too
 const SESSION_COOKIE = '__Secure-neon-auth.session_token';
@@ -37,7 +40,7 @@ export function defaultCallsign(userId) {
 }
 const publicUser = (u) => u && { id: u.id, email: u.email, name: u.name || null };
 
-export function core({ sql, authUrl, fetch }) {
+export function core({ sql, authUrl, fetch, env = {} }) {
   let schemaReady = null;
   const sessions = new Map(); // token -> { user, until } while the function stays warm
 
@@ -64,6 +67,11 @@ export function core({ sql, authUrl, fetch }) {
         callsign text,
         created_at timestamptz not null default now())`;
       await sql`create unique index if not exists profiles_callsign on profiles (lower(callsign))`;
+      // Web-sourced airframe facts (Geek corner), one row per registration, shared by everyone.
+      await sql`create table if not exists airframe_facts (
+        reg text primary key,
+        data jsonb not null,
+        created_at timestamptz not null default now())`;
     })().catch((e) => { schemaReady = null; throw e; }));
   }
 
@@ -143,6 +151,30 @@ export function core({ sql, authUrl, fetch }) {
       let auth = 'not set';
       if (authUrl) { try { const r = await authFetch('get-session', { origin: authOrigin }); auth = `HTTP ${r.status}`; } catch (e) { auth = `error: ${e.message}`; } }
       return json({ db, auth });
+    }
+    // ----- airframe facts: public, cached for good per registration -----
+    if (route === 'airframe') {
+      const reg = String(url.searchParams.get('reg') || '').trim().toUpperCase();
+      if (!REG_RX.test(reg)) return json({ error: 'Registration, please (e.g. G-EUPT).' }, 400);
+      const fresh = url.searchParams.get('fresh') === '1';
+      if (sql) {
+        await ensureSchema();
+        const [row] = await sql`select data, created_at from airframe_facts where reg = ${reg}`;
+        // Empty answers are retried after a week (the web may know more by then); real ones are kept.
+        const stale = row && !row.data.facts?.length && Date.now() - new Date(row.created_at).getTime() > 7 * 86400000;
+        if (row && !stale && !fresh) return json({ reg, cached: true, ...row.data });
+        // Stay well inside the free daily allowance of grounded searches.
+        const [{ n }] = await sql`select count(*)::int as n from airframe_facts where created_at > now() - interval '1 day'`;
+        if (n >= DAILY_LOOKUPS) return json({ reg, facts: [], error: 'Daily lookup limit reached, try tomorrow.' }, 429);
+      }
+      if (!env.GEMINI_API_KEY) return json({ reg, facts: [], error: 'No Gemini key on the server.' }, 503);
+      try {
+        const out = await lookupAirframe(reg, { type: url.searchParams.get('type'), operator: url.searchParams.get('op') }, env, fetch);
+        const data = { facts: out.facts, model: out.model, at: new Date().toISOString() };
+        if (sql) await sql`insert into airframe_facts (reg, data) values (${reg}, ${JSON.stringify(data)}::jsonb)
+          on conflict (reg) do update set data = excluded.data, created_at = now()`;
+        return json({ reg, cached: false, ...data, tried: out.tried });
+      } catch (e) { return json({ reg, facts: [], error: e.message }, e.status || 500); }
     }
     if (!sql || !authUrl) return json({ error: 'Cloud log is not set up yet (database or Neon Auth missing on the server).' }, 503);
 
