@@ -41,7 +41,7 @@ test('airframe lookup falls through to the next model on quota errors', async ()
     return new Response(JSON.stringify(reply), { status: 200 });
   };
   const out = await lookupAirframe('A6-EVS', {}, { GEMINI_API_KEY: 'k' }, fetchFn);
-  assert.equal(out.model, 'gemini-2.5-flash');
+  assert.equal(out.model, 'gemini-3.8-flash');
   assert.equal(out.facts.length, 2);
-  assert.match(out.tried[0], /quota/);
+  assert.match(out.tried[0], /429 quota/);
 });

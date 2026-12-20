@@ -1,14 +1,14 @@
-import { boardRank, cameraDirection, diff, dist, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=31';
-import { readExif } from './exif.js?v=31';
-import { localScores, noneMatch, photoImages, regHit, rerank, strengthOf } from './vision.js?v=31';
-import { loadAirports } from './airports.js?v=31';
-import { geekLines } from './facts.js?v=31';
-import { airframeFacts, cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchAvio, fetchNearby, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=31';
-import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=31';
-import { account, fetchLeague, forgotPassword, getProfile, resetEmail, resetPassword, setCallsign, signIn, signOut, sync, syncState } from './sync.js?v=31';
-import { computeGame, gains } from './game.js?v=31';
-import { cameraOn, currentZoom, grabFrame, holdCamera, openCamera, project, setZoom, stopCamera } from './camera.js?v=31';
-import { careerHtml, hangarHtml, hudHtml, leagueHtml, missionsHtml, rewardHtml, sortiesHtml } from './ui.js?v=31';
+import { boardRank, cameraDirection, diff, dist, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=32';
+import { readExif } from './exif.js?v=32';
+import { localScores, noneMatch, photoImages, regHit, rerank, strengthOf } from './vision.js?v=32';
+import { loadAirports } from './airports.js?v=32';
+import { geekLines } from './facts.js?v=32';
+import { airframeFacts, cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchAvio, fetchNearby, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=32';
+import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=32';
+import { account, fetchLeague, forgotPassword, getProfile, resetEmail, resetPassword, setCallsign, signIn, signOut, sync, syncState } from './sync.js?v=32';
+import { computeGame, gains } from './game.js?v=32';
+import { cameraOn, currentZoom, grabFrame, holdCamera, openCamera, project, setZoom, stopCamera } from './camera.js?v=32';
+import { careerHtml, hangarHtml, hudHtml, leagueHtml, missionsHtml, rewardHtml, sortiesHtml } from './ui.js?v=32';
 
 {
 const $ = (id) => document.getElementById(id);
@@ -1415,8 +1415,8 @@ async function fillAirframe(root, rec) {
     box.innerHTML = '<b>✈️ This airframe</b>' + (out.facts?.length
       ? `<ul>${out.facts.map((f) => `<li>${esc(f.text)} <span class="af-src">${f.sources.map((s) => `<a href="${esc(s.uri)}" target="_blank" rel="noopener">${esc(s.title || host(s.uri))}</a>`).join(' · ')}</span></li>`).join('')}</ul><p class="small">Found by a Google search via Gemini. Usually right, not gospel.</p>`
       : '<p class="small">Nothing on the web about this one yet.</p>');
-  } catch (e) {
-    if (box.isConnected) box.innerHTML = `<b>✈️ This airframe</b><p class="small">Couldn't look it up: ${esc(e.message)}</p>`;
+  } catch {
+    box.remove(); // no lookup available (e.g. no free web search on this key): just leave the usual Geek corner
   }
 }
 let rewardUrl = null;
