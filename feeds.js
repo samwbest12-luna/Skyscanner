@@ -190,6 +190,6 @@ export async function airframeFacts(reg, { type, op } = {}) {
   const r = await fetch(`${relayUrl()}/airframe?${q}`);
   const out = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(out.error || `HTTP ${r.status}`);
-  try { localStorage.setItem(k, JSON.stringify({ facts: out.facts ?? [] })); } catch {}
+  if (out.facts?.length) try { localStorage.setItem(k, JSON.stringify({ facts: out.facts })); } catch {} // empty answers: ask again another day
   return out;
 }
