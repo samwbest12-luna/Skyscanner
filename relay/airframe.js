@@ -3,8 +3,8 @@
 // Only lines that Google's grounding data ties to a search result are kept, each with its source links, so the
 // model can't slip in made-up history. Answers are cached for good by the caller (one lookup per registration).
 
-// Free Search grounding is offered on these (forum reports, Dec 2026); first that works wins. GEMINI_FACTS_MODEL overrides.
-export const FACT_MODELS = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-3.5-flash-lite'];
+// First that answers wins. 2.5 models are closed to new keys (checked on prod 2026-12-20). GEMINI_FACTS_MODEL overrides.
+export const FACT_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
 export const REG_RX = /^[A-Z0-9]{1,3}-?[A-Z0-9]{1,6}$/;
 const clip = (s, n) => String(s ?? '').replace(/[^\p{L}\p{N} .,&()/'-]/gu, '').trim().slice(0, n);
 
@@ -62,7 +62,7 @@ export async function lookupAirframe(reg, hints, env, fetchFn = fetch) {
     finally { clearTimeout(timer); }
     if (r.ok) return { model, tried, ...parseFactsReply(reply) };
     const msg = reply?.error?.message ?? `HTTP ${r.status}`;
-    tried.push(`${model}: ${r.status === 429 ? 'free quota used up' : msg.slice(0, 100)}`);
+    tried.push(`${model}: HTTP ${r.status} ${msg.slice(0, 160)}`);
   }
   throw Object.assign(new Error(`No airframe lookup (${tried.join('; ')})`), { status: 503, tried });
 }
