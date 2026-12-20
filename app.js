@@ -1,14 +1,14 @@
-import { boardRank, cameraDirection, diff, dist, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=29';
-import { readExif } from './exif.js?v=29';
-import { localScores, noneMatch, photoImages, regHit, rerank, strengthOf } from './vision.js?v=29';
-import { loadAirports } from './airports.js?v=29';
-import { geekLines } from './facts.js?v=29';
-import { cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchAvio, fetchNearby, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=29';
-import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=29';
-import { account, fetchLeague, forgotPassword, getProfile, resetEmail, resetPassword, setCallsign, signIn, signOut, sync, syncState } from './sync.js?v=29';
-import { computeGame, gains } from './game.js?v=29';
-import { cameraOn, currentZoom, grabFrame, holdCamera, openCamera, project, setZoom, stopCamera } from './camera.js?v=29';
-import { careerHtml, hangarHtml, hudHtml, leagueHtml, missionsHtml, rewardHtml, sortiesHtml } from './ui.js?v=29';
+import { boardRank, cameraDirection, diff, dist, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=30';
+import { readExif } from './exif.js?v=30';
+import { localScores, noneMatch, photoImages, regHit, rerank, strengthOf } from './vision.js?v=30';
+import { loadAirports } from './airports.js?v=30';
+import { geekLines } from './facts.js?v=30';
+import { cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchAvio, fetchNearby, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=30';
+import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=30';
+import { account, fetchLeague, forgotPassword, getProfile, resetEmail, resetPassword, setCallsign, signIn, signOut, sync, syncState } from './sync.js?v=30';
+import { computeGame, gains } from './game.js?v=30';
+import { cameraOn, currentZoom, grabFrame, holdCamera, openCamera, project, setZoom, stopCamera } from './camera.js?v=30';
+import { careerHtml, hangarHtml, hudHtml, leagueHtml, missionsHtml, rewardHtml, sortiesHtml } from './ui.js?v=30';
 
 {
 const $ = (id) => document.getElementById(id);
@@ -800,13 +800,24 @@ async function renderLog() {
       `<span class="sub">${esc(when)}${s.verified === false ? ' · <b class="noxp">no XP</b>' : ''}${s.notes ? ` · ${esc(s.notes)}` : ''}</span></span></button></li>`;
   }).join('');
 }
-// Tap a log entry to delete it (with confirmation sheet).
-$('log').addEventListener('click', (e) => {
+// Tap a log entry: its Geek corner, with Delete (asks again) and Close.
+$('log').addEventListener('click', async (e) => {
   const b = e.target.closest('button');
   if (!b) return;
-  $('sheet-text').textContent = `Delete this sighting of ${b.dataset.reg}?`;
+  const id = Number(b.dataset.id);
+  const rec = (await allSightings().catch(() => [])).find((x) => x.id === id);
+  const lines = rec ? geekFor(rec) : [];
+  $('sheet-text').innerHTML = `<b class="sheet-reg">${esc(b.dataset.reg)}</b>` +
+    (rec ? `<span class="small">${esc([rec.desc ?? rec.type, rec.operator, rec.call].filter(Boolean).join(' · '))}</span>` : '') +
+    (lines.length ? geekHtml(lines, true) : '<span class="small">No extra facts for this one.</span>');
+  $('sheet-no').textContent = 'Close';
+  $('sheet-yes').textContent = 'Delete';
   $('sheet').hidden = false;
-  $('sheet-yes').onclick = async () => { $('sheet').hidden = true; await deleteSighting(Number(b.dataset.id)); renderLog(); refreshGame(); };
+  $('sheet-yes').onclick = async () => {
+    if ($('sheet-yes').dataset.armed !== '1') { $('sheet-yes').dataset.armed = '1'; $('sheet-yes').textContent = `Really delete ${b.dataset.reg}?`; return; }
+    $('sheet').hidden = true; await deleteSighting(id); renderLog(); refreshGame();
+  };
+  delete $('sheet-yes').dataset.armed;
 });
 $('sheet-no').addEventListener('click', () => { $('sheet').hidden = true; });
 // Tap outside the box to back out too, so the sheet can never trap you.
@@ -1356,6 +1367,8 @@ async function claimShot(verified) {
       distKm: c.d != null ? +(c.d / 1000).toFixed(1) : null, altFt: c.c?.altFt ?? c.ac.altFt ?? null, photo: await shot.small, notes: null,
       method: 'camera', matchSource: sources || 'chosen by you', matchConfidence: c.typed ? 1 : +c.conf.toFixed(2), savedAt: new Date().toISOString(),
       verified, photoMatch: s != null ? +s.toFixed(2) : null,
+      gs: c.ac.gs ?? null, rate: c.ac.rate ?? null, src: c.ac.src ?? null,
+      flight: c.flight ? { number: c.flight.number ?? null, dir: c.flight.dir ?? null, other: c.flight.other ?? null, runway: c.flight.runway ?? null } : null,
       ...(v?.specialLivery && (s == null || s >= 0.5) ? { specialLivery: true, liveryNote: v.liveryNote || null } : {}),
     };
     await saveCatch(rec);
@@ -1382,12 +1395,19 @@ async function saveCatch(rec) {
   showReward({ rec: saved ?? rec, per, gain: gains(before, after), after });
   refreshGame();
 }
+// Geek corner for a saved catch (camera, radar or photo): type facts, registry, what it was doing when seen.
+function geekFor(r) {
+  return geekLines({ reg: r.reg, code: r.type, model: r.desc, ac: { hex: r.hex, gs: r.gs, rate: r.rate, src: r.src }, flight: r.flight ?? null,
+    alt: r.altFt ?? null, distM: r.distKm != null ? r.distKm * 1000 : null });
+}
+const geekHtml = (lines, open = false) => (lines.length ? `<details class="geek"${open ? ' open' : ''}><summary>🤓 Geek corner</summary><ul>${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul></details>` : '');
 let rewardUrl = null;
 function showReward({ rec, per, gain, after }) {
   if (rewardUrl) URL.revokeObjectURL(rewardUrl);
   rewardUrl = rec.photo ? URL.createObjectURL(rec.photo) : null;
   const box = $('reward');
   box.innerHTML = rewardHtml({ rec, per, gain, after, photoUrl: rewardUrl });
+  box.querySelector('#reward-ok')?.insertAdjacentHTML('beforebegin', geekHtml(geekFor(rec)));
   box.hidden = false;
   const big = gain.rankUp || ['epic', 'legendary'].includes(per?.rarity?.key);
   fanfare(big);
