@@ -6,7 +6,7 @@ const C = (reg, type, at, more = {}) => ({ uid: `${reg}-${at}`, reg, type, seenA
 
 test('ranks climb with XP', () => {
   assert.equal(rankFor(0).name, 'Cadet');
-  assert.equal(rankFor(1200).name, 'Pilot Officer');
+  assert.equal(rankFor(14000).name, 'Pilot Officer');
   assert.equal(rankFor(1e6).name, 'Marshal of the Royal Air Force');
   assert.equal(rankFor(1e6).next, null);
   for (let i = 1; i < RANKS.length; i++) assert.ok(RANKS[i].min > RANKS[i - 1].min);
@@ -60,7 +60,7 @@ test('gains: tells what a new catch unlocked', () => {
   const g = gains(before, after);
   assert.equal(g.xp, after.xp);
   assert.ok(g.unlocked.some((e) => e.id === 'first'));
-  assert.ok(g.rankUp, 'first catch promotes past Cadet');
+  assert.equal(g.rankUp, after.xp >= RANKS[1].min ? after.rank : null);
 });
 
 test('sun: night in London at midnight, day at noon', () => {

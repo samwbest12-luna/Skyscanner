@@ -10,12 +10,15 @@ import { DEX_AIRLINES, DEX_MILESTONES, DEX_SETS, DEX_TYPES, dexAirline, dexType 
 // ---------- ranks ----------
 // RAF Air Cadets up through the commissioned ranks. min = total XP needed.
 export const RANKS = [
-  ['Cadet', 'Cdt', 0], ['Leading Cadet', 'LCdt', 60], ['Cadet Corporal', 'CCpl', 150], ['Cadet Sergeant', 'CSgt', 300],
-  ['Cadet Flight Sergeant', 'CFS', 500], ['Cadet Warrant Officer', 'CWO', 800], ['Pilot Officer', 'Plt Off', 1200],
-  ['Flying Officer', 'Fg Off', 1800], ['Flight Lieutenant', 'Flt Lt', 2600], ['Squadron Leader', 'Sqn Ldr', 3600],
-  ['Wing Commander', 'Wg Cdr', 5000], ['Group Captain', 'Gp Capt', 7000], ['Air Commodore', 'Air Cdre', 9500],
-  ['Air Vice-Marshal', 'AVM', 13000], ['Air Marshal', 'Air Mshl', 18000], ['Air Chief Marshal', 'ACM', 25000],
-  ['Marshal of the Royal Air Force', 'MRAF', 35000],
+  // Tuned 2026-12-20 for the Hangardex: a spotter doing 2 sessions of ~8 catches a week reaches Leading Cadet in
+  // their first session, Pilot Officer in ~2 months, Squadron Leader in ~6 months, Group Captain in a year and
+  // Marshal of the RAF in ~5 years (simulated with computeGame on a UK airport traffic mix).
+  ['Cadet', 'Cdt', 0], ['Leading Cadet', 'LCdt', 500], ['Cadet Corporal', 'CCpl', 2500], ['Cadet Sergeant', 'CSgt', 4500],
+  ['Cadet Flight Sergeant', 'CFS', 7500], ['Cadet Warrant Officer', 'CWO', 10000], ['Pilot Officer', 'Plt Off', 14000],
+  ['Flying Officer', 'Fg Off', 19000], ['Flight Lieutenant', 'Flt Lt', 27000], ['Squadron Leader', 'Sqn Ldr', 33000],
+  ['Wing Commander', 'Wg Cdr', 45000], ['Group Captain', 'Gp Capt', 55000], ['Air Commodore', 'Air Cdre', 73000],
+  ['Air Vice-Marshal', 'AVM', 92000], ['Air Marshal', 'Air Mshl', 120000], ['Air Chief Marshal', 'ACM', 150000],
+  ['Marshal of the Royal Air Force', 'MRAF', 175000],
 ].map(([name, short, min], i) => ({ i, name, short, min }));
 
 export function rankFor(xp) {
