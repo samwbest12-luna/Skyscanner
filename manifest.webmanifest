@@ -1,7 +1,7 @@
 {
   "name": "Skyscanner",
   "short_name": "Skyscanner",
-  "start_url": "./#spot",
+  "start_url": "./#catch",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",

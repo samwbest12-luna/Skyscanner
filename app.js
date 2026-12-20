@@ -1,15 +1,15 @@
-import { boardRank, cameraDirection, diff, dist, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=37';
-import { readExif } from './exif.js?v=37';
-import { localScores, noneMatch, photoImages, regHit, rerank, strengthOf } from './vision.js?v=37';
-import { loadAirports } from './airports.js?v=37';
-import { geekLines } from './facts.js?v=37';
-import { airframeFacts, cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchAvio, fetchNearby, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=37';
-import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=37';
-import { account, fetchLeague, forgotPassword, getProfile, resetEmail, resetPassword, setCallsign, signIn, signOut, sync, syncState } from './sync.js?v=37';
-import { computeGame, gains } from './game.js?v=37';
-import { cameraOn, currentZoom, grabFrame, holdCamera, openCamera, project, setZoom, stopCamera } from './camera.js?v=37';
-import { dexDetailHtml, dexGridHtml, dexHeaderHtml } from './dexui.js?v=37';
-import { careerHtml, hangarHtml, hudHtml, leagueHtml, missionsHtml, rewardHtml, sortiesHtml } from './ui.js?v=37';
+import { boardRank, cameraDirection, diff, dist, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=38';
+import { readExif } from './exif.js?v=38';
+import { localScores, noneMatch, photoImages, regHit, rerank, strengthOf } from './vision.js?v=38';
+import { loadAirports } from './airports.js?v=38';
+import { geekLines } from './facts.js?v=38';
+import { airframeFacts, cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchAvio, fetchNearby, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=38';
+import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=38';
+import { account, fetchLeague, forgotPassword, getProfile, resetEmail, resetPassword, setCallsign, signIn, signOut, sync, syncState } from './sync.js?v=38';
+import { computeGame, gains } from './game.js?v=38';
+import { cameraOn, currentZoom, grabFrame, holdCamera, openCamera, project, setZoom, stopCamera } from './camera.js?v=38';
+import { dexDetailHtml, dexGridHtml, dexHeaderHtml } from './dexui.js?v=38';
+import { careerHtml, hangarHtml, hudHtml, leagueHtml, missionsHtml, rewardHtml, sortiesHtml } from './ui.js?v=38';
 
 {
 const $ = (id) => document.getElementById(id);
@@ -1510,7 +1510,7 @@ function confetti(box) {
 
 // ---------- Hangardex ----------
 let dxMode = 'types', dxFilter = 'all', dxMedia, dxUrls = [], dxSights = new Map();
-const dexMedia = () => (dxMedia ??= fetch('dex-media.json?v=37').then((r) => (r.ok ? r.json() : null)).catch(() => null));
+const dexMedia = () => (dxMedia ??= fetch('dex-media.json?v=38').then((r) => (r.ok ? r.json() : null)).catch(() => null));
 // Your photos of a dex entry, newest first, as object URLs (revoked on the next draw).
 function dexShots(mode, id) {
   const rec = (mode === 'airlines' ? game?.dex.airlines : game?.dex.types)?.get(id);
@@ -1644,5 +1644,8 @@ if (ls.get('started') && typeof DeviceOrientationEvent?.requestPermission !== 'f
 }
 gateCallsign();
 refreshGame();
+// A fresh launch always opens on the camera, whatever page the app was on when it was closed (a Home Screen
+// icon from Chrome keeps the address it was added with, e.g. #spot).
+if (location.hash && location.hash !== '#catch') window.history.replaceState(null, '', location.pathname + location.search + '#catch');
 route();
 }
