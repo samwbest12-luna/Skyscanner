@@ -24,5 +24,5 @@ const dbUrl = env.DATABASE_URL || env.POSTGRES_URL || env.NEON_DATABASE_URL || '
 const authUrl = (env.NEON_AUTH_BASE_URL || env.NEON_AUTH_URL || env.NEXT_PUBLIC_NEON_AUTH_URL || env.VITE_NEON_AUTH_URL || '').replace(/\/+$/, '');
 const sql = dbUrl ? neon(dbUrl) : null;
 
-const handle = core({ sql, authUrl, fetch: (...a) => fetch(...a), env: { GEMINI_API_KEY: env.GEMINI_API_KEY, GEMINI_FACTS_MODEL: env.GEMINI_FACTS_MODEL } });
+const handle = core({ sql, authUrl, fetch: (...a) => fetch(...a), env: { GEMINI_API_KEY: env.GEMINI_API_KEY, GEMINI_FACTS_MODEL: env.GEMINI_FACTS_MODEL, TAVILY_API_KEY: env.TAVILY_API_KEY } });
 export { handle as GET, handle as POST, handle as PUT, handle as OPTIONS };

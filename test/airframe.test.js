@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildFactsRequest, parseFactsReply, lookupAirframe } from '../relay/airframe.js';
+import { buildFactsRequest, parseFactsReply, lookupAirframe, checkSnippetFacts } from '../relay/airframe.js';
 
 const reply = {
   candidates: [{
@@ -44,4 +44,39 @@ test('airframe lookup falls through to the next model on quota errors', async ()
   assert.equal(out.model, 'gemini-3.8-flash');
   assert.equal(out.facts.length, 2);
   assert.match(out.tried[0], /429 quota/);
+});
+
+const results = [
+  { title: 'A6-EVS Emirates Airbus A380-842 - planespotters', url: 'https://www.planespotters.net/airframe/a6-evs', content: 'A6-EVS Airbus A380-842 MSN 262 first flight 12 March 2019, delivered to Emirates 2019. One of the last A380s built.' },
+  { title: 'Emirates fleet', url: 'https://example.org/fleet', content: 'Emirates operates 116 A380s.' },
+];
+const gem = (facts) => ({ candidates: [{ content: { parts: [{ text: JSON.stringify({ facts }) }] } }] });
+
+test('snippet facts: must cite a page about this reg and only use its numbers', () => {
+  const out = checkSnippetFacts(gem([
+    { text: 'MSN 262, first flew 12 March 2019.', source: 0 },
+    { text: 'One of the last A380s built.', source: 0 },
+    { text: 'Delivered in May 2017.', source: 0 },   // 2017 is not on the page: invented
+    { text: 'Emirates has 116 A380s.', source: 1 },  // page isn't about A6-EVS
+    { text: 'Made-up source index.', source: 7 },
+  ]), results, 'A6-EVS');
+  assert.deepEqual(out.map((f) => f.text), ['MSN 262, first flew 12 March 2019.', 'One of the last A380s built.']);
+  assert.equal(out[0].sources[0].uri, 'https://www.planespotters.net/airframe/a6-evs');
+  assert.deepEqual(checkSnippetFacts({ candidates: [{ content: { parts: [{ text: 'not json' }] } }] }, results, 'A6-EVS'), []);
+});
+
+test('with a Tavily key: one search, then Gemini reads the snippets (no Google Search tool)', async () => {
+  const calls = [];
+  const fetchFn = async (url, opts) => {
+    calls.push({ url, body: JSON.parse(opts.body) });
+    if (url.includes('tavily')) return new Response(JSON.stringify({ results }), { status: 200 });
+    return new Response(JSON.stringify(gem([{ text: 'MSN 262, first flew 12 March 2019.', source: 0 }])), { status: 200 });
+  };
+  const out = await lookupAirframe('A6-EVS', { type: 'A380' }, { GEMINI_API_KEY: 'g', TAVILY_API_KEY: 't' }, fetchFn);
+  assert.equal(out.model, 'tavily+gemini-3.5-flash-lite');
+  assert.equal(out.facts.length, 1);
+  assert.equal(calls.length, 2);
+  assert.match(calls[0].body.query, /"A6-EVS"/);
+  assert.equal(calls[1].body.tools, undefined);
+  assert.equal(calls[1].body.generationConfig.responseMimeType, 'application/json');
 });
