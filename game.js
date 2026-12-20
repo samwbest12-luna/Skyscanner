@@ -102,6 +102,12 @@ const opKey = (s) => {
   const t = String(s ?? '').toLowerCase().replace(/\b(airlines?|airways|air lines|aviation|limited|ltd|dac|plc|group|s\.?a\.?|gmbh|ag|inc|llc|company|co|uk|international|leasing)\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
   return t ? t.split(' ').slice(0, 2).join(' ') : null;
 };
+// Airline for the daily sorties: the callsign's ICAO airline code (EXS19CK -> EXS) when it has one, so a catch
+// still counts when the owner lookup came back empty; otherwise the operator's name.
+const airlineKey = (c) => {
+  const m = /^([A-Z]{3})\d/.exec(String(c.call ?? '').trim().toUpperCase());
+  return m ? `icao:${m[1]}` : opKey(c.operator ?? c.airline);
+};
 const km = (a, b) => {
   const r = Math.PI / 180, x = Math.sin(((b.lat - a.lat) * r) / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(((b.lon - a.lon) * r) / 2) ** 2;
   return 12742 * Math.asin(Math.sqrt(x));
@@ -186,7 +192,7 @@ const SORTIES = {
   ],
   medium: [
     { id: 'any4', text: 'Catch 4 different airframes', n: 4, key: (c) => c.reg },
-    { id: 'ops2', text: 'Catch 2 different airlines', n: 2, key: (c) => opKey(c.operator) },
+    { id: 'ops2', text: 'Catch 2 different airlines', n: 2, key: (c) => airlineKey(c) },
     { id: 'types2', text: 'Catch 2 different types', n: 2, key: (c, k) => k.code },
     { id: 'new1', text: 'Catch an airframe new to your log', n: 1, key: (c, k, f) => f.newReg && c.reg },
     { id: 'high1', text: 'Catch one above 30,000 ft', n: 1, key: (c) => c.altFt != null && c.altFt > 30000 && c.reg },
@@ -199,7 +205,7 @@ const SORTIES = {
     { id: 'foreign1', text: 'Catch one registered abroad', n: 1, key: (c, k, f) => f.foreign && c.reg },
     { id: 'posid2', text: 'Lock 2 catches at 90%+ confidence', n: 2, key: (c, k, f) => f.posid && c.reg },
     { id: 'newtype1', text: 'Catch a type new to your log', n: 1, key: (c, k, f) => f.newType && k.code },
-    { id: 'ops3', text: 'Catch 3 different airlines', n: 3, key: (c) => opKey(c.operator) },
+    { id: 'ops3', text: 'Catch 3 different airlines', n: 3, key: (c) => airlineKey(c) },
   ],
 };
 const SORTIE_XP = { easy: 30, medium: 60, hard: 100 };

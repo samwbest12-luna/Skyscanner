@@ -90,3 +90,13 @@ test('catches logged without a photo match earn nothing and count for nothing', 
   assert.equal(g.stats.airframes, 1);
   assert.equal(g.per.get(`G-EUPT-${t}`), undefined);
 });
+
+test('airline sorties count a catch with no owner name via its callsign', async () => {
+  const { computeGame, sortiesFor } = await import('../game.js');
+  assert.deepEqual(sortiesFor('2026-12-20').map((s) => s.id), ['boeing1', 'ops2', 'ops3']);
+  const mk = (reg, call, operator, t) => ({ uid: reg, reg, call, operator, type: 'A320', desc: 'A320-214', seenAt: t, verified: true });
+  const g = computeGame([mk('G-AAAA', 'EXS19CK', null, '2026-12-20T09:00:00Z'), mk('G-BBBB', 'EZY12AB', null, '2026-12-20T09:10:00Z'), mk('G-CCCC', null, 'Ryanair DAC', '2026-12-20T09:20:00Z')], { now: Date.parse('2026-12-20T10:00:00Z') });
+  const ops = Object.fromEntries(g.sorties.list.map((s) => [s.id, s]));
+  assert.equal(ops.ops2.done, true);
+  assert.equal(ops.ops3.done, true);
+});
