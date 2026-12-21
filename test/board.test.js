@@ -103,3 +103,20 @@ test('geek lines combine type, registry, transponder and flight', () => {
   assert.match(all, /descending 800 ft\/min/);
   assert.match(all, /Runway 27L points ~270°/);
 });
+
+test('at the airport: a departure about to go (taxiing or lining up) counts; away from it, it does not', () => {
+  const f = dep({ number: 'BT662', status: 'Expected', timeKind: 'expected', time: T + 2 * M }); // wheels ~T+16
+  const [away] = boardRank([f], T, { km: 3 });
+  const [here] = boardRank([f], T, { km: 1, onSite: true });
+  assert.equal(away.verdict, 'unlikely');
+  assert.notEqual(here.verdict, 'unlikely');
+  assert.match(here.why, /about to go/);
+});
+
+test('at the airport: an arrival that just landed and is taxiing in still counts, even tracked on the ground', () => {
+  const f = arr({ number: 'NT805', time: T - 3 * M });
+  const [here] = boardRank([f], T, { km: 1, onSite: true, track: () => ({ ground: true, d: 800 }) });
+  assert.notEqual(here.verdict, 'unlikely');
+  const [away] = boardRank([f], T, { km: 1, track: () => ({ ground: true, d: 800 }) });
+  assert.equal(away.verdict, 'unlikely');
+});
