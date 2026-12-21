@@ -1,15 +1,16 @@
-import { boardRank, cameraDirection, diff, dist, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=38';
-import { readExif } from './exif.js?v=38';
-import { localScores, noneMatch, photoImages, regHit, rerank, strengthOf } from './vision.js?v=38';
-import { loadAirports } from './airports.js?v=38';
-import { geekLines } from './facts.js?v=38';
-import { airframeFacts, cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchAvio, fetchNearby, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=38';
-import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=38';
-import { account, fetchLeague, forgotPassword, getProfile, resetEmail, resetPassword, setCallsign, signIn, signOut, sync, syncState } from './sync.js?v=38';
-import { computeGame, gains } from './game.js?v=38';
-import { cameraOn, currentZoom, grabFrame, holdCamera, openCamera, project, setZoom, stopCamera } from './camera.js?v=38';
-import { dexDetailHtml, dexGridHtml, dexHeaderHtml } from './dexui.js?v=38';
-import { careerHtml, hangarHtml, hudHtml, leagueHtml, missionsHtml, rewardHtml, sortiesHtml } from './ui.js?v=38';
+import { boardRank, cameraDirection, diff, dist, mergeTraffic, nearestAirport, normReg, photoRank, rank, skyPositions, wrap } from './geo.js?v=39';
+import { readExif } from './exif.js?v=39';
+import { DEX_AIRLINES, dexAirline } from './dex.js';
+import { localScores, noneMatch, photoImages, regHit, rerank, strengthOf } from './vision.js?v=39';
+import { loadAirports } from './airports.js?v=39';
+import { geekLines } from './facts.js?v=39';
+import { airframeFacts, cachedReg, fetchBoard, fetchBoardAt, fetchHistory, fetchAvio, fetchNearby, fetchVision, fillReg, lastRaw, lolKey, lookup, refPhoto, setLolKey, setRelayUrl } from './feeds.js?v=39';
+import { addSighting, allSightings, deleteSighting, persist, shrinkPhoto, timesSeen, unsyncedCount } from './store.js?v=39';
+import { account, fetchLeague, forgotPassword, getProfile, resetEmail, resetPassword, setCallsign, signIn, signOut, sync, syncState } from './sync.js?v=39';
+import { computeGame, gains } from './game.js?v=39';
+import { cameraOn, currentZoom, grabFrame, holdCamera, openCamera, project, setZoom, stopCamera } from './camera.js?v=39';
+import { dexDetailHtml, dexGridHtml, dexHeaderHtml } from './dexui.js?v=39';
+import { careerHtml, hangarHtml, hudHtml, leagueHtml, missionsHtml, rewardHtml, sortiesHtml } from './ui.js?v=39';
 
 {
 const $ = (id) => document.getElementById(id);
@@ -1130,7 +1131,12 @@ function lockText(top, locked) {
 }
 
 function snapshot() {
-  return { t: Date.now(), obs: st.obs ? { ...st.obs } : null, az: st.az, el: st.el, zoom: cam.zoom || 1, sky: st.sky ? [...st.sky] : [], traffic: [...st.traffic] };
+  // ground = moving planes on the ground (taxiing, lining up, rolling), which the radar view hides by default.
+  // At the airport those are half of what you shoot, so the lock-in always looks at them.
+  const ground = st.obs && st.fetchedAt ? skyPositions(st.obs, st.traffic.filter((a) => a.ground && (a.gs ?? 0) >= 3), (Date.now() - st.fetchedAt) / 1000) : [];
+  const sky = st.sky ? [...st.sky] : [];
+  for (const g of ground) if (!sky.some((s) => s.ac.hex === g.ac.hex)) sky.push(g);
+  return { t: Date.now(), obs: st.obs ? { ...st.obs } : null, az: st.az, el: st.el, zoom: cam.zoom || 1, sky, traffic: [...st.traffic] };
 }
 $('cam-shoot').addEventListener('click', async () => {
   if (cam.busy) return;
@@ -1189,21 +1195,25 @@ async function startLock(blob, snap) {
   if (!live()) return;
   scoreShot(shot); renderLock(shot);
 
-  // 2. Airport board, when the radar has nothing close (low planes the free feeds miss).
+  // 2. Airport board, when the radar has nothing close (low planes the free feeds miss), and always when you're
+  // at the airport itself, where planes taxiing or lining up are as likely as ones in the air.
   const close = shot.cands.some((c) => c.off < 12 && c.d < 15000);
-  if (!close && snap.obs) {
-    const ap = nearestAirport(await loadAirports(), snap.obs.lat, snap.obs.lon, 15);
-    if (ap) {
+  const ap = snap.obs ? nearestAirport(await loadAirports(), snap.obs.lat, snap.obs.lon, 15) : null;
+  const km = ap?.lat != null ? dist(snap.obs.lat, snap.obs.lon, ap.lat, ap.lon) / 1000 : 5;
+  const onSite = km < 4;
+  shot.ap = ap; shot.apKm = km;
+  if (ap && (!close || onSite)) {
+    {
       const upd = step('🛬', `Checking ${esc(ap.name)} arrivals and departures…`);
       try {
         const b = await fetchBoard(ap.icao);
-        const km = ap.lat != null ? dist(snap.obs.lat, snap.obs.lon, ap.lat, ap.lon) / 1000 : 5;
-        const items = boardRank(b.list, snap.t, { km, fetchedAt: b.fetchedAt, track: liveTrack, windowMin: 20 }).filter((f) => f.verdict !== 'unlikely').slice(0, 5);
+        shot.boardRaw = b;
+        const items = boardRank(b.list, snap.t, { km, fetchedAt: b.fetchedAt, track: liveTrack, windowMin: onSite ? 30 : 20, onSite }).filter((f) => f.verdict !== 'unlikely').slice(0, onSite ? 8 : 5);
         for (const f of items) {
           if (shot.cands.some((c) => (f.reg && regKey(c.ac.reg) === regKey(f.reg)) || (f.hex && c.ac.hex === f.hex))) continue;
           shot.cands.push({ kind: 'board', flight: f, ac: { hex: f.hex ?? '', reg: f.reg, type: null, desc: f.model, call: f.call, op: f.airline, altFt: null, ground: false } });
         }
-        upd(`${esc(ap.name)} board: <b>${items.length}</b> flight${items.length === 1 ? '' : 's'} landing or taking off about now`, items.length ? 'ok' : '');
+        upd(`${esc(ap.name)} board: <b>${items.length}</b> flight${items.length === 1 ? '' : 's'} ${onSite ? 'landing, taking off or taxiing' : 'landing or taking off'} about now`, items.length ? 'ok' : '');
       } catch (e) { upd(`Airport board unavailable: ${esc(e.message)}`, 'warn'); }
       if (!live()) return;
       scoreShot(shot); renderLock(shot);
@@ -1244,6 +1254,7 @@ async function runVision(shot, recheck = false) {
       }
       if (!$('l-steps').querySelector('.regread')) step('🔤', `Read the registration off the photo: <b>${esc(v.registration)}</b>`, 'ok regread');
     }
+    rescueAirline(shot, v);
     if (v.specialLivery && !$('l-steps').querySelector('.livery')) step('🎨', `Special livery spotted${v.liveryNote ? `: ${esc(v.liveryNote)}` : ''}! Big bonus if you claim it.`, 'ok livery');
     scoreShot(shot); renderLock(shot);
   };
@@ -1263,6 +1274,67 @@ async function runVision(shot, recheck = false) {
   } catch (e) { if (!recheck) shot.visionErr = e.message; updV(`Photo AI unavailable: ${esc(e.message)}`, 'warn'); }
   finally { shot.visionRunning = false; }
   if (shot.cropMoved && live()) { shot.cropMoved = false; $('l-recheck').hidden = false; }
+}
+// The photo AI is sure of the airline but nothing on the list flies for it (e.g. an airBaltic A220 lining up
+// while the list holds a landed ATR): look wider. Every plane the feed has near you, parked and taxiing ones
+// included, and the whole board for the next/last hour or so, then score the new ones from the same answer.
+function rescueAirline(shot, v) {
+  if (!v?.airline || v.airline === 'unknown' || (v.airlineConfidence ?? 0) < 0.7 || v.registration) return;
+  const probe = { airline: v.airline, airlineConfidence: 1, aircraftType: 'unknown', typeConfidence: 0 };
+  const entry = dexAirline({ airline: v.airline }) ?? DEX_AIRLINES.find((e) => e.name.toLowerCase().replace(/[^a-z0-9]/g, '') === String(v.airline).toLowerCase().replace(/[^a-z0-9]/g, '')) ?? null;
+  const scoreAs = (list) => {
+    const sc = {};
+    // Found by airline (name or callsign), so the airline matches by construction; the type still has to.
+    for (const c of list) sc[c.vid] = localScores(v, [{ id: 'z', airline: v.airline, model: c.ac.desc ?? c.ac.type ?? '', reg: c.ac.reg ?? '' }]).z;
+    Object.assign(shot.vscores, sc);
+  };
+  // A later (sharper) answer replaces the scores: keep the ones found here scored too.
+  const prev = shot.cands.filter((c) => /^x\d/.test(c.vid ?? ''));
+  if (prev.length) { scoreAs(prev); return; }
+  // "airBaltic" = "Air Baltic Corporation": compare without spaces or the usual company words.
+  const squash = (x) => String(x ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/\b(airlines?|airways|aviation|corporation|company|limited|ltd|plc|s\.?a\.?|ag|as|group)\b/g, '').replace(/[^a-z0-9]/g, '');
+  const want = squash(v.airline);
+  const flies = (call, op) => {
+    if (entry && dexAirline({ call, airline: op })?.id === entry.id) return true;
+    const o = squash(op);
+    return o.length >= 3 && want.length >= 3 && (o.includes(want) || want.includes(o) || localScores(probe, [{ id: 'a', airline: op }]).a === 1);
+  };
+  if (shot.cands.some((c) => c.kind !== 'reg' && flies(c.ac.call, c.ac.op))) return;
+  const snap = shot.snap, found = [];
+  if (snap.obs) {
+    for (const a of snap.traffic) {
+      if (a.lat == null || !flies(a.call, a.op)) continue;
+      const d = dist(snap.obs.lat, snap.obs.lon, a.lat, a.lon);
+      if (d < 12000) found.push({ kind: 'spotted', ac: a, d });
+    }
+    // Moving ones first (taxiing, rolling, flying), parked ones last.
+    const parked = (c) => (c.ac.ground && (c.ac.gs ?? 0) < 3 ? 1 : 0);
+    found.sort((x, y) => parked(x) - parked(y) || x.d - y.d);
+  }
+  const b = shot.boardRaw;
+  if (b) {
+    const iata = entry?.iata ? new RegExp(`^${entry.iata}\\s*\\d`, 'i') : null;
+    const ranked = boardRank(b.list, snap.t, { km: shot.apKm ?? 5, fetchedAt: b.fetchedAt, windowMin: 90, onSite: (shot.apKm ?? 5) < 4 });
+    for (const f of ranked) {
+      if (!(flies(f.call, f.airline) || (iata && iata.test(f.number ?? '')))) continue;
+      if (found.some((c) => (f.reg && regKey(c.ac.reg) === regKey(f.reg)) || (f.hex && c.ac.hex === f.hex))) continue;
+      found.push({ kind: 'board', flight: { ...f, p: Math.max(f.p, 0.25) }, ac: { hex: f.hex ?? '', reg: f.reg, type: null, desc: f.model, call: f.call, op: f.airline, altFt: null, ground: false } });
+    }
+  }
+  if (!found.length) {
+    if (!$('l-steps').querySelector('.rescue')) step('🔎', `No ${esc(v.airline)} flight in the feeds or on the board near you. Type the reg if you can read it.`, 'warn rescue');
+    return;
+  }
+  const keep = found.slice(0, 4);
+  keep.forEach((c, i) => {
+    c.vid = `x${i}`;
+    if (c.kind === 'spotted') c.share = 1 / keep.filter((k) => k.kind === 'spotted').length;
+  });
+  shot.cands.push(...keep);
+  scoreAs(keep);
+  const names = keep.map((c) => c.ac.reg ?? c.flight?.number ?? label(c.ac)).join(', ');
+  if (!$('l-steps').querySelector('.rescue')) step('🔎', `Nothing listed was ${esc(v.airline)}, so I looked wider and found: <b>${esc(names)}</b>`, 'ok rescue');
 }
 // The crop the photo AI zooms in on, drawn as a green box like on the Photo tab. Tap the plane to move it.
 async function showLockCrop(shot) {
@@ -1315,7 +1387,7 @@ function scoreShot(shot) {
   const k = !v ? 0 : Object.keys(shot.vscores).length >= 2 ? strengthOf({ ...v, scores: shot.vscores }) : 0.6 * Math.max(v.airlineConfidence ?? 0, v.typeConfidence ?? 0);
   for (const c of shot.cands) {
     let w = c.kind === 'radar' ? Math.exp(-c.off / 6) * Math.exp(-c.d / 40000) * (c.ac.ghost ? 0.6 : 1)
-      : c.kind === 'board' ? 0.35 * (c.flight.p ?? 0.3) : 0.6;
+      : c.kind === 'board' ? 0.35 * (c.flight.p ?? 0.3) : c.kind === 'spotted' ? 0.4 * (c.share ?? 1) : 0.6;
     const s = c.vid ? shot.vscores[c.vid] : undefined;
     if (s != null && k > 0) w *= Math.exp(5 * k * (s - 0.5));
     c.regHit = !!(v?.registration && regKey(c.ac.reg) === regKey(v.registration));
@@ -1334,6 +1406,7 @@ function evidence(shot, c) {
     out.push(`📏 ${(c.d / 1000).toFixed(1)} km${c.c?.altFt != null && !c.ac.ground ? `, ${n0(Math.round(c.c.altFt / 100) * 100)} ft` : ''}`);
     if (c.ac.ghost) out.push('👻 estimated track');
   }
+  if (c.kind === 'spotted') out.push(`📡 ${c.ac.ground ? 'on the ground' : 'in the air'}, ${(c.d / 1000).toFixed(1)} km away (found by airline)`);
   if (c.kind === 'board') {
     const mins = Math.round((c.flight.wheels - shot.snap.t) / 60000);
     out.push(`🛬 ${c.flight.dir === 'arr' ? (mins <= 0 ? `landed ~${-mins} min ago` : `lands in ~${mins} min`) : (mins <= 0 ? `took off ~${-mins} min ago` : `takes off in ~${mins} min`)}`);
@@ -1422,7 +1495,7 @@ async function claimShot(verified) {
     const reg = details?.reg ?? c.ac.reg;
     if (!reg) { toast('No registration known for that one. Type it in if you can read it.'); return; }
     const v = shot.v, s = photoScore(shot, c) ?? undefined;
-    const sources = c.regHit ? 'reg read' : c.typed ? 'typed reg' : [c.kind === 'radar' && 'live radar', c.kind === 'board' && 'airport board', v && s != null && 'photo AI'].filter(Boolean).join(' + ');
+    const sources = c.regHit ? 'reg read' : c.typed ? 'typed reg' : [(c.kind === 'radar' || c.kind === 'spotted') && 'live radar', c.kind === 'board' && 'airport board', v && s != null && 'photo AI'].filter(Boolean).join(' + ');
     const rec = {
       reg, type: c.ac.type ?? details?.icao ?? null, desc: details?.type ?? c.ac.desc ?? c.flight?.model ?? null, maker: details?.maker ?? null,
       operator: details?.owner ?? c.ac.op ?? c.flight?.airline ?? null, call: c.ac.call ?? null, hex: c.ac.hex || details?.hex || null,
@@ -1510,7 +1583,7 @@ function confetti(box) {
 
 // ---------- Hangardex ----------
 let dxMode = 'types', dxFilter = 'all', dxMedia, dxUrls = [], dxSights = new Map();
-const dexMedia = () => (dxMedia ??= fetch('dex-media.json?v=38').then((r) => (r.ok ? r.json() : null)).catch(() => null));
+const dexMedia = () => (dxMedia ??= fetch('dex-media.json?v=39').then((r) => (r.ok ? r.json() : null)).catch(() => null));
 // Your photos of a dex entry, newest first, as object URLs (revoked on the next draw).
 function dexShots(mode, id) {
   const rec = (mode === 'airlines' ? game?.dex.airlines : game?.dex.types)?.get(id);

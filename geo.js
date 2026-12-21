@@ -231,7 +231,7 @@ export function wheelsTime(f, fetchedAt = null) {
  *    On the ground = very unlikely; tracked close by = very likely; tracked far away = unlikely.
  * Returns movements whose wheels time is within windowMin of t, each with p (0..1), verdict and why.
  */
-export function boardRank(board, t, { km = 5, fetchedAt = null, track = null, windowMin = 45 } = {}) {
+export function boardRank(board, t, { km = 5, fetchedAt = null, track = null, windowMin = 45, onSite = false } = {}) {
   const out = [];
   for (const f of board) {
     if (f.time == null || f.status === 'Canceled' || f.status === 'CanceledUncertain') continue;
@@ -260,9 +260,22 @@ export function boardRank(board, t, { km = 5, fetchedAt = null, track = null, wi
       else if (m > 4 + km / 2) why = `still well out: landed ${am} min later, ~${Math.round(am * 4.5)} km away then${rough}`;
       else why = `${m > 0 ? `landed ${m} min later` : m === 0 ? 'landed right then' : `landed ${am} min before`}: right for being on approach${rough}`;
     }
+    // At the airport you also shoot planes on the ground: taxiing out, lining up, rolling, or taxiing in just
+    // after landing. A departure up to ~25 min before wheels-up or an arrival up to ~15 min after touchdown fits.
+    if (onSite) {
+      const g = dep ? (m >= -3 && m <= 25 ? Math.exp(-(((m - 6) / 10) ** 2) / 2) : 0)
+        : (m >= -15 && m <= 3 ? Math.exp(-(((m + 4) / 7) ** 2) / 2) : 0);
+      const pg = 0.75 * g * (bound === 'notYet' && dep && w - t > 20 * MIN ? 0.5 : 1);
+      if (pg > p) {
+        p = pg;
+        why = dep ? (m > 0 ? `on the ground about to go: wheels up ${am} min later (taxiing or lining up)${rough}` : `on the take-off roll or just airborne${rough}`)
+          : (m < 0 ? `on the ground: landed ${am} min before, taxiing in${rough}` : `landing right about then${rough}`);
+      }
+    }
     const tr = track?.(f);
     if (tr) {
-      if (tr.ground) { p *= 0.1; why = `tracked on the ground at that time · ${why}`; }
+      if (tr.ground && onSite) why = `tracked on the ground at that time · ${why}`;
+      else if (tr.ground) { p *= 0.1; why = `tracked on the ground at that time · ${why}`; }
       else if (tr.d < 15000) { p = Math.max(p, 0.85); why = `tracked ${(tr.d / 1000).toFixed(1)} km from you at that time · ${why}`; }
       else if (tr.d > 40000) { p *= 0.3; why = `tracked ${(tr.d / 1000).toFixed(0)} km away at that time · ${why}`; }
     }
